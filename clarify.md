@@ -1,5 +1,5 @@
 ---
-description: Surface ambiguities, missing decisions, hidden assumptions, and unresolved tradeoffs in an artifact (prompt, requirements, design, plan, etc.) BEFORE review or implementation. Output is a decision packet for the user — not edits, not correctness verification. Companion to /cross-ai-review (which verifies a SETTLED artifact); /clarify helps form the intent the artifact is verified against. Claude is the host. Each invocation has one analyst (--analyst claude default; --analyst codex or --analyst gemini for an alternate perspective).
+description: Surface ambiguities, missing decisions, hidden assumptions, and unresolved tradeoffs in an artifact (prompt, requirements, design, plan, etc.) BEFORE review or implementation. Output is a decision packet for the user — not edits, not correctness verification. Companion to /cross-ai-review (which verifies a SETTLED artifact); /clarify helps form the intent the artifact is verified against. Claude is the host. Each invocation has one analyst (--analyst claude default; --analyst <provider> — any provider configured in ~/.claude/cross-ai-review-config.json with an installed helper, e.g. codex, gemini, agy, grok — for an alternate perspective).
 ---
 
 # /clarify $ARGUMENTS
@@ -8,7 +8,7 @@ Help the user surface decisions that need to be made BEFORE the artifact identif
 
 - One or more file paths
 - A free-form description of the artifact (when not yet written down)
-- An optional `--analyst <name>` flag (`claude` | `codex` | `gemini`) selecting which model surfaces the ambiguities. Default is `claude` (the host). The flag substitutes the analyst — it does NOT add a second analyst on top of claude. See § Analyst selection.
+- An optional `--analyst <name>` flag (`claude`, or any provider key in the config's `providers` block whose helper is installed — e.g. `codex`, `gemini`, `agy`, `grok`) selecting which model surfaces the ambiguities. Default is `claude` (the host). The flag substitutes the analyst — it does NOT add a second analyst on top of claude. See § Analyst selection.
 
 `/clarify` does NOT accept git commit SHAs or `uncommitted` — those argument forms are for `/cross-ai-review` (which has the cycle infrastructure to resolve a commit into reviewable artifact content). `/clarify` is for pre-settlement artifacts whose intent is still being formed; commit-based arguments imply the artifact is in version control, which usually means it has past the intent-formation stage.
 
@@ -39,18 +39,20 @@ If the user asks `/clarify` to apply suggested updates, the host SHOULD redirect
 
 ### 3. Single analyst per run; analyst is user-selected, never auto-substituted
 
-Each `/clarify` invocation has exactly one analyst — the entity that surfaces the candidate ambiguities. The default analyst is **claude (host)**, which works without external dependencies. The `--analyst codex` and `--analyst gemini` flags substitute the named CLI as the analyst (Claude continues to orchestrate the run, format the packet, and apply user decisions on follow-up). See § Analyst selection for the workflow rationale and per-analyst trade-offs.
+Each `/clarify` invocation has exactly one analyst — the entity that surfaces the candidate ambiguities. The default analyst is **claude (host)**, which works without external dependencies. `--analyst <provider>` (e.g. `--analyst codex`, `--analyst gemini`, `--analyst agy`, `--analyst grok`) substitutes the named CLI as the analyst (Claude continues to orchestrate the run, format the packet, and apply user decisions on follow-up). See § Analyst selection for the workflow rationale and per-analyst trade-offs.
 
 The flag is the user's choice — `/clarify` MUST NOT auto-substitute the analyst (e.g., "claude is unavailable, fall back to codex"). Substitution must be explicit. Reasons:
 
 - The packet's character (which questions get surfaced, what options get listed) varies by analyst. Silently swapping changes what the user sees without their consent.
 - The user's mental model — "this packet was produced by analyst X" — depends on Source-of-truth correctness. An auto-substitute makes the `**Analyst**:` header field unreliable.
 
-If the user selects `--analyst codex` or `--analyst gemini` but the chosen CLI is not installed/authed (per `~/.claude/cross-ai-review-config.json` + runtime detection), `/clarify` HALTS with a diagnostic chat reply naming the missing analyst. It does NOT silently fall back to claude.
+If the user selects a non-claude analyst (e.g. `--analyst codex`) but the chosen CLI is not configured, not installed/authed, or has no installed helper (per `~/.claude/cross-ai-review-config.json` + runtime detection), `/clarify` HALTS with a diagnostic chat reply naming the missing analyst. It does NOT silently fall back to claude.
 
 If the chosen non-claude analyst halts mid-run (any halt class A–G), `/clarify` HALTS the current run, writes the halt artifact to the run dir, and reports the halt in the chat reply. The user can manually re-invoke with `--analyst <other>` if they want a different perspective. `/clarify` does NOT silently retry with a different analyst.
 
-This is a deliberate contrast with `/cross-ai-review`'s multi-reviewer cycle. `/cross-ai-review` cross-checks findings between two reviewers because finding-validation needs the second perspective. `/clarify` produces decision support, not validated findings — and decision support is by-perspective. Each analyst sees the artifact differently; running them in sequence (claude, then codex, then gemini) gives the user multiple distinct decision packets they can compare and combine. Running them concurrently and merging would muddle attribution and dilute each perspective's distinctness.
+This includes Class B (account quota / prepaid-credit exhaustion): `/clarify` does **NOT** apply `/cross-ai-review`'s mid-run Class B provider fallback (which moves a reviewer role to the next available provider in `role_preference`). The analyst is user-chosen, so a Class B halt on the analyst halts the `/clarify` run like any other class.
+
+This is a deliberate contrast with `/cross-ai-review`'s multi-reviewer cycle. `/cross-ai-review` cross-checks findings between two reviewers because finding-validation needs the second perspective. `/clarify` produces decision support, not validated findings — and decision support is by-perspective. Each analyst sees the artifact differently; running them in sequence (e.g. claude, then codex, then gemini or grok) gives the user multiple distinct decision packets they can compare and combine. Running them concurrently and merging would muddle attribution and dilute each perspective's distinctness.
 
 ### 4. Decision packet, not review report
 
@@ -77,26 +79,32 @@ Reviewer-style verdicts (`approve`, `request_changes`, `block`) do NOT apply to 
    ```
    The path `tmp/clarify/<RUN_ID>/` (relative to repo root) is canonical and **parallel to `/cross-ai-review`'s `tmp/cross-ai-review/<RUN_ID>/`** — one folder per `/clarify` invocation, same shape as the verification cycle. Both are covered by the standard `tmp/` line in `.gitignore`.
 
-   The folder gives the user a workspace: the packet lives inside it, and when the analyst is codex or gemini, the analyst's raw call audit lands alongside the packet (see § Identify ambiguities — analyst invocation). When the user is ready to apply decisions, they can either tell Claude inline ("apply my decisions: tech stack = React Native, auth = OAuth") OR drop a `user-decisions.md` (or any name) into the same folder and ask Claude to read it. The folder also makes cleanup atomic: `rm -rf tmp/clarify/<RUN_ID>/` discards everything from a single run.
+   The folder gives the user a workspace: the packet lives inside it, and when the analyst is a non-claude provider (codex, gemini, agy, grok, …), the analyst's raw call audit lands alongside the packet (see § Identify ambiguities — analyst invocation). When the user is ready to apply decisions, they can either tell Claude inline ("apply my decisions: tech stack = React Native, auth = OAuth") OR drop a `user-decisions.md` (or any name) into the same folder and ask Claude to read it. The folder also makes cleanup atomic: `rm -rf tmp/clarify/<RUN_ID>/` discards everything from a single run.
 
 3. **Resolve the analyst** for this run:
-   - Parse `--analyst <name>` from `$ARGUMENTS`. Accepted values: `claude` (default), `codex`, `gemini`. Anything else is an invalid argument; halt with a diagnostic chat reply naming the bad value and the accepted set.
+   - Parse `--analyst <name>` from `$ARGUMENTS`. Accepted values: `claude` (default), or any provider key present in the loaded config's `providers` block whose helper is installed (e.g. `codex`, `gemini`, `agy`, `grok`, `openrouter`). The accepted set is derived from the config at runtime, not a hardcoded list.
    - If `--analyst claude` (or no flag): the analyst is Claude (the host). No external CLI needed; proceed.
-   - If `--analyst codex` or `--analyst gemini`: verify `~/.claude/cross-ai-review-config.json` exists, parses as valid JSON, and lists the named provider in its `providers` block. Verify the corresponding CLI is installed via `command -v codex` / `command -v gemini`. If either check fails, **halt** with a diagnostic chat reply naming the missing prerequisite (e.g., "selected analyst is `codex`, but `command -v codex` returned no result; install Codex CLI or invoke `/clarify` without `--analyst`"). Do NOT silently fall back to claude — see Hard rule #3.
+   - If `--analyst <name>` for any other `<name>`, validate all of:
+     1. `~/.claude/cross-ai-review-config.json` exists, parses as valid JSON, and `<name>` ∈ keys(`providers`).
+     2. `command -v <name>` succeeds (the CLI is installed). For `openrouter`, which is an API with no CLI: `curl` and `jq` are on PATH and `OPENROUTER_API_KEY` is set and non-empty (checked without printing it).
+     3. The helper `~/.claude/cross-ai-review-helpers/<name>-call.sh` exists (`.ps1` on native Windows PowerShell).
+
+     If any check fails, **halt** with a diagnostic chat reply naming the bad value or missing prerequisite and listing the accepted set (`claude` plus the configured providers that pass checks 2–3) — e.g., "selected analyst is `grok`, but `~/.claude/cross-ai-review-helpers/grok-call.sh` does not exist; install the helper or invoke `/clarify` without `--analyst`". Do NOT silently fall back to claude or to another provider — see Hard rule #3.
+   - **Non-claude analyst only — load the audit and halt rules.** Once the checks pass, Read these sections of `~/.claude/cross-ai-review-methodology.md` before invoking the analyst: § Per-call markdown file (the standard per-call template, including its **Halt variant of the per-call template**), § `halt-classification.md` format, and § Halt-signal taxonomy (classes A–G). § Identify ambiguities — analyst invocation uses all three. If the file is missing, halt with a diagnostic chat reply (reinstall per `INSTALL.md` Step 4b) — do not improvise the formats. The default claude analyst skips this step.
    - The resolved analyst is written into the packet's `**Analyst**:` header field and the `[clarify]` chat-reply config line.
 
 4. **Print a short config line** as the first user-visible output:
    ```
    [clarify] artifact=<path-or-description-summary>
             host=claude
-            analyst=<claude | codex (model_slug) | gemini (model_slug)>
+            analyst=<claude | <provider> (model_slug)>
             run-dir=<RUN_DIR>
    ```
-   The `analyst=` value names the analyst for this run. When non-claude, also include the resolved model slug from the config's `providers.<name>.models[0]` (e.g., `codex (gpt-5.5)`, `gemini (gemini-3.1-pro-preview)`). The `run-dir` value is the per-run workspace path (e.g., `tmp/clarify/20260502T030000-12345/`). The decision packet is written to `<run-dir>/clarify-packet.md`; the analyst's raw call audit (if non-claude) and any user-authored decision notes also live in this folder.
+   The `analyst=` value names the analyst for this run. When non-claude, also include the resolved model slug from the config's `providers.<name>.models[0]` (e.g., `codex (gpt-5.5)`, `gemini (gemini-3.1-pro-preview)`, `grok (grok-4.7)`). The `run-dir` value is the per-run workspace path (e.g., `tmp/clarify/20260502T030000-12345/`). The decision packet is written to `<run-dir>/clarify-packet.md`; the analyst's raw call audit (if non-claude) and any user-authored decision notes also live in this folder.
 
 ### Identify ambiguities (analyst)
 
-The analyst (claude / codex / gemini, as resolved in Setup) reads the artifact and surfaces, in order of decreasing impact:
+The analyst (claude or the selected provider, as resolved in Setup) reads the artifact and surfaces, in order of decreasing impact:
 
 - **Ambiguities** — places where the artifact's wording allows multiple valid interpretations (e.g., "it should be fast" without a metric; "supports mobile" without naming iOS / Android / both / cross-platform).
 - **Missing decisions** — choices that downstream work (review, implementation, deployment) MUST resolve, but the artifact doesn't (e.g., a mobile-app spec with no tech stack named; a deployment plan with no rollback strategy).
@@ -140,11 +148,14 @@ The candidate-surfacing step branches on the resolved analyst:
 
 - **`--analyst claude` (default)**: Claude (the host) reads the artifact in-process and surfaces candidates directly. No external CLI call. The packet's `**Source**:` line for each entry reads `claude (host as analyst)`.
 
-- **`--analyst codex` or `--analyst gemini`**: Claude orchestrates the call to the named CLI via the existing helper (`~/.claude/cross-ai-review-helpers/codex-call.sh` or `gemini-call.sh`), passing the helper's `--schema none` flag (the analyst returns the packet's entry-block markdown directly, not schema-enforced JSON — see § Helper schema modes). The helper invocation uses:
+- **`--analyst <provider>`** (codex, gemini, agy, grok, …): Claude orchestrates the call to the named CLI via its helper (`~/.claude/cross-ai-review-helpers/<provider>-call.sh`, e.g. `codex-call.sh`, `gemini-call.sh`, `grok-call.sh`), passing the helper's `--schema none` flag (the analyst returns the packet's entry-block markdown directly, not schema-enforced JSON — see § Helper schema modes). The helper invocation uses:
   - `--layer 0 --primitive P1 --phase semantic-iterate --outer 1 --iter 1 --role iterating` (closest reuse of existing helper interface — there is no `/clarify`-specific primitive or phase in v1; the helper just passes through the prompt and captures the response with halt classification preserved)
   - `--model <provider's first model from config>` `--thinking-level <provider's thinking_level from config>`
   - `--prompt-file <RUN_DIR>/.tmp-prompt-<call-started>.txt` (Claude writes the prompt here first; the prompt instructs the model to surface ambiguities + render them in the packet's entry-block markdown shape verbatim)
-  - For Gemini: `--stdin-file <RUN_DIR>/.tmp-stdin-<call-started>.txt` containing the artifact content concatenated (Gemini does not have file-tool access by default; see /cross-ai-review's same rule)
+  - Artifact delivery, per provider:
+    - **codex**: no `--stdin-file`; codex reads the artifact paths named in the prompt itself (read-only sandbox).
+    - **gemini**: `--stdin-file <RUN_DIR>/.tmp-stdin-<call-started>.txt` containing the artifact content concatenated (the helper runs Gemini from an empty neutral directory, so it has no file access to the repo; see /cross-ai-review's same rule).
+    - **agy**, **grok** and **openrouter**: `--stdin-file <RUN_DIR>/.tmp-stdin-<call-started>.txt` as for gemini; their helpers append the file's content to the prompt rather than piping it on its own (e.g. `grok -p` does not deliver redirected stdin to the model; the agy helper sends prompt and content as one stream-json message). OpenRouter cannot read any file itself, so the stdin file must hold the whole artifact.
   - `--run-dir <RUN_DIR>` `--call-started <call-started>`
   - **`--schema none`** to disable JSON schema enforcement (the analyst returns markdown, not JSON)
 
@@ -176,7 +187,7 @@ The empty packet's structure:
 **Artifact**: <path or description>
 **Run directory**: `tmp/clarify/<RUN_ID>/`
 **Host**: claude (orchestrator)
-**Analyst**: <claude (host as analyst) | codex (model_slug) | gemini (model_slug)>
+**Analyst**: <claude (host as analyst) | <provider> (model_slug)>
 **Total entries**: 0
 
 ## Decision packet
@@ -189,7 +200,7 @@ If you expected ambiguities here and got none, that's a soft signal something ma
 
 The /clarify cycle with this analyst is complete for this artifact. Two reasonable next steps:
 
-1. **Try a different analyst's perspective** (optional): re-run with `--analyst codex` or `--analyst gemini` — each model surfaces different ambiguities, and a fresh perspective may catch what this analyst missed. If multiple analysts each surface no further material ambiguities, the artifact is **reasonably clarified from those configured perspectives**, but the user remains the decision authority — "reasonably clarified" is a confidence signal, not a guarantee of completeness.
+1. **Try a different analyst's perspective** (optional): re-run with `--analyst <provider>` (e.g. `codex`, `gemini`, `grok`) — each model surfaces different ambiguities, and a fresh perspective may catch what this analyst missed. If multiple analysts each surface no further material ambiguities, the artifact is **reasonably clarified from those configured perspectives**, but the user remains the decision authority — "reasonably clarified" is a confidence signal, not a guarantee of completeness.
 2. **Proceed to `/cross-ai-review <artifact>`** for governed verification of the now-settled intent — that's the natural next command in the workflow when you've decided enough.
 
 If you want to keep iterating on intent-formation against this analyst (e.g., to re-confirm after a substantial edit you make later), you can re-run with the same analyst at any time. Each new run gets a new `<RUN_ID>` in a fresh folder; this run dir stays for audit.
@@ -210,7 +221,7 @@ The host writes **one file** in the run directory: the decision packet, which is
 **Artifact**: <path or description>
 **Run directory**: `tmp/clarify/<RUN_ID>/` (relative to repo root)
 **Host**: claude (orchestrator)
-**Analyst**: <claude (host as analyst) | codex (gpt-5.5) | gemini (gemini-3.1-pro-preview) — whichever was selected via --analyst, with the resolved model slug in parentheses for non-claude analysts>
+**Analyst**: <claude (host as analyst) | codex (gpt-5.5) | gemini (gemini-3.1-pro-preview) | grok (grok-4.7) | … — whichever was selected via --analyst, with the resolved model slug in parentheses for non-claude analysts>
 **Analyst call audit**: <"none — claude was the analyst (in-process)" when --analyst claude (default); OR the path to the per-call .md inside this run dir for non-claude analysts, e.g., "<call-started>-codex-iter-P1-1-1.md">
 **Total entries**: <N> (target floor: 10; no upper bound)
 
@@ -249,7 +260,7 @@ The host writes **one file** in the run directory: the decision packet, which is
 
 **Suggested artifact update after the user decides**: <a paragraph or short code block describing the specific edit the user (or Claude on follow-up) should make to the artifact AFTER the decision is recorded. Concrete: name the section, name the wording, name the constraint to add. Do NOT apply this update during /clarify.>
 
-**Source**: <claude (host as analyst) | codex (gpt-5.5) | gemini (gemini-3.1-pro-preview) — same value across all entries in a single packet; matches the packet header's **Analyst** field>
+**Source**: <claude (host as analyst) | codex (gpt-5.5) | gemini (gemini-3.1-pro-preview) | grok (grok-4.7) | … — same value across all entries in a single packet; matches the packet header's **Analyst** field>
 
 ---
 
@@ -380,7 +391,7 @@ Each entry has two zones: the **host-written analysis** (what /clarify surfaced)
 7. **Impact if left unresolved** — what happens silently if the user proceeds without deciding. Typically: downstream consumer (reviewer, implementer, deployer) picks a default, the user inherits it as if intentional.
 8. **Suggested artifact update after the user decides** — the specific edit the user (or Claude on follow-up) should make to the artifact once the decision is recorded. Concrete: name the section, name the wording, name the constraint to add. Per Hard rule #2, this is described, NOT applied during /clarify.
 
-Plus a **Source** line attributing the entry to the analyst: `claude (host as analyst)`, `codex (gpt-5.5)`, `gemini (gemini-3.1-pro-preview)`, etc. The Source value matches the packet's `**Analyst**:` header field — every entry in a single packet has the same analyst (substitutive design; one analyst per run).
+Plus a **Source** line attributing the entry to the analyst: `claude (host as analyst)`, `codex (gpt-5.5)`, `gemini (gemini-3.1-pro-preview)`, `grok (grok-4.7)`, etc. The Source value matches the packet's `**Analyst**:` header field — every entry in a single packet has the same analyst (substitutive design; one analyst per run).
 
 ### User-fill-in `Your decision` block (2 fields)
 
@@ -393,13 +404,18 @@ A complete entry — host analysis filled in by /clarify, user-decision block fi
 
 Each `/clarify` invocation has exactly one analyst — the entity that surfaces the candidate ambiguities. The user picks the analyst via `--analyst <name>`; no auto-substitution.
 
-### The three options
+### The options
+
+The accepted analysts are `claude` plus every provider key in the config's `providers` block whose CLI and helper are installed. The common ones:
 
 | Flag | Analyst | When to use |
 |---|---|---|
 | _(none)_ — default | **claude (host as analyst)** | Default; works without external CLIs; uses Claude's reasoning directly. Most common case. |
 | `--analyst codex` | **codex** (whichever model is first in `providers.codex.models` per `~/.claude/cross-ai-review-config.json`) | Fresh perspective from a different vendor; useful after claude has run and you want to see what codex notices that claude missed. |
-| `--analyst gemini` | **gemini** (whichever model is first in `providers.gemini.models`) | Fresh perspective from a third vendor; useful after claude and codex have run. |
+| `--analyst gemini` | **gemini** (whichever model is first in `providers.gemini.models`) | Fresh perspective from Google's Gemini CLI; useful after claude and codex have run. |
+| `--analyst agy` | **agy** (first model in `providers.agy.models`, e.g. `Gemini 4 Neon (High)`) | Antigravity CLI — **optional** (agy ≥ 1.5.20; bash and native PowerShell; Google's successor to the deprecated Gemini CLI). Requires an `agy` provider block and a passing `smoke-test/agy-readonly-gate/run.sh` (or `run.ps1`). The reasoning tier is the model's `(High)`/`(Low)` variant. |
+| `--analyst grok` | **grok** (first model in `providers.grok.models`, e.g. `grok-4.7`) | Fresh perspective from xAI's Grok CLI. Bash helper only (no `.ps1` yet). |
+| `--analyst openrouter` | **openrouter** (first model in `providers.openrouter.models`, e.g. `x-ai/grok-4.7`) | Any vendor's model through OpenRouter's API — **paid per call** (prepaid credit). Choosing the analyst is not a budget: before the call, run `openrouter-call.sh --balance --min-balance <providers.openrouter.min_balance_usd>` (free), show the user the balance and the call's estimated cost (noting that reasoning can make it cost more), and ask for approval and a USD budget; make no call without it. Pass `--max-cost` = the lower of 1.00 and that budget, and `--min-balance`. A decline halts the run without a call (no fallback, per Hard rule #3). Run the helper in the background: it waits up to 1800 s (`--timeout`). On a timeout (exit 7, `timed_out: true`) report the stopped call's cost (`cost_usd`, or its `generation_id` if not yet known — settle with `openrouter-call.sh --generation <id>`) and ask whether to retry once with a longer `--timeout` within the budget; never retry on your own. Needs `OPENROUTER_API_KEY`. The model has no tools and sees only the inlined artifact. Bash helper only. |
 
 ### Cross-analyst iteration
 
@@ -408,7 +424,7 @@ A productive workflow when you want maximum perspective:
 1. Run `/clarify <artifact>` (analyst = claude). Review packet, decide, apply, **re-run /clarify** (Hard rule: re-run is required after any apply unless the prior run returned 0 entries).
 2. Continue cycle until claude's `/clarify` returns `Total entries: 0`.
 3. (Optional) Re-run with `--analyst codex` against the now-claude-clarified artifact. Codex may surface ambiguities claude missed. If so: decide, apply, re-run with codex until 0.
-4. (Optional) Re-run with `--analyst gemini`. Same process.
+4. (Optional) Re-run with another configured provider (`--analyst gemini`, `--analyst grok`, …). Same process.
 5. **If multiple analysts each surface no further material ambiguities, the artifact is reasonably clarified from those configured perspectives.** This is a **confidence signal**, not a guarantee of completeness — the user remains the decision authority. There may still be ambiguities none of the configured analysts noticed; only the user knows their domain well enough to judge.
 
 This is NOT a "convergence proof" workflow. The `/cross-ai-review` cycle has a formal convergence model (set-stable across iterations, multi-reviewer cross-check, verify pass). `/clarify` deliberately does not — it produces decision support, and "decision support quality" is judged by the user, not by an automated convergence test.
@@ -419,7 +435,7 @@ The host (Claude) still:
 
 - Creates the run dir
 - Writes the prompt file
-- Invokes the helper (`codex-call.sh` / `gemini-call.sh`) with `--schema none` (markdown response, not schema-enforced JSON)
+- Invokes the provider's helper (`<provider>-call.sh`, e.g. `codex-call.sh` / `gemini-call.sh` / `grok-call.sh`) with `--schema none` (markdown response, not schema-enforced JSON)
 - Reads the analyst's response
 - Validates it parses as a sequence of `### N) ...` entry blocks
 - Writes the packet (header + entries + Next-steps section) to `<RUN_DIR>/clarify-packet.md`
@@ -430,7 +446,7 @@ Only the **candidate-surfacing step** is delegated to the analyst CLI. Orchestra
 
 ### Cost note
 
-A `--analyst codex` or `--analyst gemini` run consumes the named CLI's tokens for one call (the candidate-surfacing). Subsequent apply / follow-up-Q&A turns use Claude (host) only and do not touch the CLI. So cost is roughly equivalent to one `/cross-ai-review` cross-check call, not a full cycle.
+A non-claude analyst run (e.g. `--analyst codex`) consumes the named CLI's tokens for one call (the candidate-surfacing). Subsequent apply / follow-up-Q&A turns use Claude (host) only and do not touch the CLI. So cost is roughly equivalent to one `/cross-ai-review` cross-check call, not a full cycle.
 
 ## When to stop
 
@@ -453,8 +469,8 @@ Do not iterate within a single `/clarify` invocation. There is no in-run iterati
 
 ## Notes on configuration reuse
 
-`/clarify` reuses `~/.claude/cross-ai-review-config.json` for provider/model/thinking-level choices. The same `providers.codex.models[0]` (and `gemini.models[0]`) and `providers.<name>.thinking_level` values are used when the analyst is codex or gemini. `role_preference` is NOT consulted by `/clarify` — that field is `/cross-ai-review`-specific (governs which CLI is iterating vs. cross-checking). `/clarify` is single-analyst-per-run, so role-preference doesn't apply.
+`/clarify` reuses `~/.claude/cross-ai-review-config.json` for provider/model/thinking-level choices. The same `providers.<name>.models[0]` and `providers.<name>.thinking_level` values are used when the analyst is a non-claude provider. `role_preference` is NOT consulted by `/clarify` — that field is `/cross-ai-review`-specific (governs which CLI is iterating vs. cross-checking, and the order of Class B provider fallback). `/clarify` is single-analyst-per-run, so role-preference doesn't apply, and no provider fallback happens.
 
 There is no separate `clarify-config.json`. This is a deliberate scope-keeping decision for v1: most users will run both `/clarify` and `/cross-ai-review` against the same providers, with similar quality-vs-cost tradeoffs. If divergent settings become useful later (e.g., a `clarify.codex.thinking_level` override), a `clarify` block could be added to the existing config without changing the slash command's resolution logic.
 
-`/clarify` also reuses the helper scripts at `~/.claude/cross-ai-review-helpers/codex-call.sh` and `gemini-call.sh`. Same read-only sandboxing, same actual-model verification (Class E protection), same halt classification — but with `--schema none` to disable JSON schema enforcement (the analyst returns markdown, not structured findings JSON). See § Analyst invocation for the exact flag set.
+`/clarify` also reuses the helper scripts at `~/.claude/cross-ai-review-helpers/<provider>-call.sh` (e.g. `codex-call.sh`, `gemini-call.sh`, `grok-call.sh`). Same read-only sandboxing, same actual-model verification (Class E protection), same halt classification — but with `--schema none` to disable JSON schema enforcement (the analyst returns markdown, not structured findings JSON). See § Analyst invocation for the exact flag set.

@@ -5,7 +5,7 @@
 This pack installs two complementary slash commands sharing the same provider config and reviewer helpers:
 
 - **`/clarify`** — pre-settlement. Surfaces ambiguities, missing decisions, hidden assumptions, and unresolved tradeoffs as a **decision packet** for the user. No autonomous decisions; no artifact edits.
-- **`/cross-ai-review`** — post-settlement. Verifies the artifact against declared authority (apply mode autonomously edits; `--report` mode just records findings). Halts on quota or silent model fallback.
+- **`/cross-ai-review`** — post-settlement. Verifies the artifact against declared authority (apply mode autonomously edits; `--report` mode just records findings). On a quota/credit halt, moves the role to the next provider in `role_preference` (logged); halts when none remain, and always halts on silent model fallback.
 
 Use `/clarify` for **intent formation**; use `/cross-ai-review` for **governed verification**.
 
@@ -37,7 +37,7 @@ Both commands are on-demand, not automatic.
 
 ## Read-only is non-negotiable
 
-Reviewers (when consulted) MUST NOT modify any artifact under review. Invoke with read-only sandboxing — Codex: `-s read-only`; Gemini: `--approval-mode plan`. NEVER use `--full-auto` / `--dangerously-bypass-approvals-and-sandbox` / `-s workspace-write` / `-s danger-full-access` for Codex; NEVER use `-y` / `--yolo` / `--approval-mode auto_edit` / `--approval-mode yolo` / `--approval-mode default` for Gemini.
+Reviewers (when consulted) MUST NOT modify any artifact under review. Invoke with read-only sandboxing — Codex: `-s read-only`; Gemini: `--approval-mode plan` (from an empty neutral dir with `--skip-trust`); Grok: `--tools read,grep,glob --permission-mode dontAsk --disable-web-search --no-subagents --no-memory`; agy: per-call `--settings` denying `write_file(*)` / `command(*)` / `mcp(*)` on every call, including the model self-report; OpenRouter (API): a request with no tools, `provider.allow_fallbacks: false`, and no router or `:variant` model ids. OpenRouter spends shared paid credit: never use it without the user's approval and budget for that run, however much balance is left. NEVER use `--full-auto` / `--dangerously-bypass-approvals-and-sandbox` / `-s workspace-write` / `-s danger-full-access` for Codex; NEVER use `-y` / `--yolo` / `--approval-mode auto_edit` / `--approval-mode yolo` / `--approval-mode default` for Gemini; NEVER use `--always-approve` / `--permission-mode bypassPermissions|acceptEdits|auto|plan` (`plan` changes the answer shape) or a `--tools` list containing shell/write/edit tools for Grok, and never rely on `--sandbox read-only` alone; NEVER use `--dangerously-skip-permissions` / `--mode accept-edits` / `--mode auto` for agy.
 
 **Reviewers report; Claude is the only thing that edits artifacts.** Edit semantics differ per command: `/clarify` never edits; `/cross-ai-review` edits in apply mode (default) and records-without-editing in report mode. Per-command full rules (forbidden-flag rationale, output-mode semantics, cycle details) are in the loaded-on-demand files named above.
 

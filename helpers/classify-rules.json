@@ -1,0 +1,109 @@
+{
+  "schema_version": 1,
+  "about": "Halt-signal classification rules shared by every helper (bash and PowerShell). Each provider's ladder is ordered: the first matching row decides the class. Structural checks (exit codes, envelope shape, schema validation, the Class E model check, timeouts) stay in the helpers; these rows cover only text and status patterns. Methodology: Halt-signal taxonomy. Regex dialect: the common subset of POSIX ERE (grep -E) and .NET, so no \\d, \\b, lookarounds or lazy quantifiers, and no backslash inside [...]. Rows match line by line, case-insensitively unless case_sensitive is true. {NAME} is replaced by a define, or by one of the provider's named patterns.",
+  "row_fields": {
+    "class": "A-G: the class when the row matches",
+    "match": "a line of the source text matches this pattern",
+    "unless": "AND no line of the source text matches this pattern",
+    "line_match": "AND some single line matches this pattern but not line_unless",
+    "line_unless": "see line_match",
+    "status": "AND the numeric status (OpenRouter's HTTP status) matches this whole pattern",
+    "source": "which text the helper supplies (default signal)",
+    "case_sensitive": "true: match case-sensitively",
+    "c_locale": "true: bash runs grep with LC_ALL=C, so ASCII-only character classes treat any non-ASCII byte as a non-word character (.NET already does per character)",
+    "note": "free text"
+  },
+  "defines": {
+    "STATUS": "((http|status|code)[\"_a-z]*[^0-9a-z]{0,4}|http/[0-9.]+ )"
+  },
+  "providers": {
+    "codex": {
+      "about": "Source signal: Codex's own error events (error .message, turn.failed .error.message) plus stderr lines starting ERROR/Error/error, minus the benign rollout line. A signal-killed process with no error text is F (structural, in the helper); no match is G.",
+      "ladder": [
+        { "class": "A", "match": "{STATUS}(401|403)([^0-9]|$)|authentication|unauthorized|account (is )?suspended", "note": "auth / account before B, so a 403 that mentions payment aborts" },
+        { "class": "D", "match": "Requested entity was not found|ModelNotFoundError|model not found|model_not_found|model is not supported|{STATUS}404([^0-9]|$)" },
+        { "class": "A", "match": "invalid_json_schema|invalid_request_error|{STATUS}400([^0-9]|$)", "note": "structured invalid request" },
+        { "class": "B", "match": "payment required|usage limit|monthly quota|daily quota" },
+        { "class": "A", "match": "billing issue|permission denied", "note": "non-exhaustion billing problem, or a permission denial with no quota text" },
+        { "class": "C", "match": "service overloaded|try again later|{STATUS}(503|529)([^0-9]|$)" }
+      ]
+    },
+    "gemini": {
+      "about": "Source signal: stderr plus the envelope .error. Ripgrep noise and a malformed stdout are handled structurally in the helper; no match is G.",
+      "patterns": {
+        "strict_auth": "{STATUS}(401|403)([^0-9]|$)|authentication|unauthenticated|unauthorized|permission_denied|account (is )?suspended|IneligibleTier|no longer supported for Gemini Code Assist"
+      },
+      "ladder": [
+        { "class": "A", "match": "{strict_auth}", "note": "hard auth/account signals first; IneligibleTier = Google no longer serves this sign-in" },
+        { "class": "A", "match": "INVALID_ARGUMENT|invalid_request|bad request|{STATUS}400([^0-9]|$)", "unless": "ModelNotFoundError|Requested entity was not found|model not found", "note": "structured 400; model-not-found stays D" },
+        { "class": "B", "match": "credits are depleted|Payment Required|{STATUS}402([^0-9]|$)", "note": "prepaid credits exhausted" },
+        { "class": "C", "match": "MODEL_CAPACITY_EXHAUSTED", "case_sensitive": true },
+        { "class": "B", "match": "QUOTA_EXCEEDED", "case_sensitive": true },
+        { "class": "C", "match": "RetryableQuotaError|exhausted your capacity", "case_sensitive": true },
+        { "class": "D", "match": "ModelNotFoundError|Requested entity was not found|model not found|{STATUS}404([^0-9]|$)" },
+        { "class": "A", "match": "billing issue|permission denied", "note": "only after B/C/D found nothing" }
+      ]
+    },
+    "agy": {
+      "about": "Sources: signal = stderr, result code fields, result .error and plain stdout lines, all with deny-list refusals cut out; env_error = the result's .error alone (refusals cut out). After the ladder, the helper applies F for a missing result or a corrupt JSON line unless {timeout} matches; otherwise G.",
+      "patterns": {
+        "strict_auth": "{STATUS}(401|403)([^0-9]|$)|unauthorized|unauthenticated|authentication|not logged in|login required|(^|[^a-z])sign in|invalid api key|permission_denied|account (is )?suspended",
+        "timeout": "timed? ?out|deadline exceeded|print-timeout"
+      },
+      "ladder": [
+        { "class": "A", "match": "unauthorized|unauthenticated|authentication|not logged in|login required|(^|[^a-z])sign in|credential|invalid api key|permission_denied|account (is )?suspended" },
+        { "class": "A", "match": "{STATUS}(401|403)([^0-9]|$)" },
+        { "class": "A", "source": "env_error", "match": "permission denied|access denied", "note": "plain permission denied counts only as the call's own .error" },
+        { "class": "A", "line_match": "(permission|access) denied|forbidden", "line_unless": "write_file|command\\(|mcp\\(", "note": "a denial line that is not a deny-list tool event" },
+        { "class": "D", "match": "unknown model|no such model|unsupported model|invalid model|model not found|model [^ ]* ?not found|not recognized as a known model" },
+        { "class": "A", "match": "invalid_argument|invalid_request|invalid_json_schema|invalid.request|bad request" },
+        { "class": "A", "match": "{STATUS}400([^0-9]|$)" },
+        { "class": "B", "match": "individual quota reached|upgrade your subscription|quota (reached|exceeded)|credits? (are )?(depleted|exhausted)|payment required" },
+        { "class": "A", "match": "billing issue", "note": "non-exhaustion billing problem" },
+        { "class": "C", "match": "resource_exhausted|capacity" },
+        { "class": "F", "match": "ripgrep is not available|node:internal|Traceback \\(most recent call last\\)|segmentation fault|ENOENT: no such file|helper: failed to launch agy", "note": "content unrelated to the call" }
+      ]
+    },
+    "grok": {
+      "about": "Source signal: envelope message, its structured code fields, the error JSON and stderr. A helper timeout is G before the ladder; after it, an error not in the documented shape is F; otherwise G. After classification the helper re-applies content_refusal / not_401 (G) and strict_auth on stderr (A) to an empty, F or G result.",
+      "patterns": {
+        "content_refusal": "permission-denied: I.m sorry, I can.t help with that request",
+        "not_401": "{STATUS}(401)([^0-9]|$)",
+        "strict_auth": "{STATUS}(401|403)([^0-9]|$)|unauthorized|unauthenticated|authentication|not logged in|please log in|grok login|invalid api key|account (is )?suspended"
+      },
+      "ladder": [
+        { "class": "G", "match": "{content_refusal}", "unless": "{not_401}", "note": "server-side content refusal (the complete documented signature), not auth" },
+        { "class": "A", "match": "not logged in|unauthorized|unauthenticated|authentication|invalid api key|please log in|grok login|account (is )?suspended" },
+        { "class": "A", "match": "{STATUS}(401|403)([^0-9]|$)" },
+        { "class": "D", "match": "unknown model id|couldn't set model|model not found|no such model|cannot use this model" },
+        { "class": "A", "match": "invalid_request_error|invalid_json_schema|invalid_argument|invalid.request|bad request" },
+        { "class": "A", "match": "{STATUS}(400)([^0-9]|$)" },
+        { "class": "C", "match": "overloaded|capacity|service unavailable" },
+        { "class": "C", "match": "{STATUS}(503|529)([^0-9]|$)" },
+        { "class": "C", "match": "(^|[^A-Za-z0-9_])error: ?high load([^A-Za-z0-9_]|$)", "c_locale": true, "note": "Cursor-managed wording; only the Error:-prefixed form" },
+        { "class": "B", "match": "quota|usage limit|insufficient credit|out of credits|credit balance|payment required|spending limit" },
+        { "class": "B", "match": "{STATUS}(402)([^0-9]|$)" },
+        { "class": "A", "match": "billing issue", "note": "non-exhaustion billing problem" },
+        { "class": "F", "match": "ripgrep is not available|node:internal|Traceback \\(most recent call last\\)|segmentation fault|ENOENT: no such file", "note": "content unrelated to the call" }
+      ]
+    },
+    "openrouter": {
+      "about": "Sources: status = the HTTP status of a failed request; signal = the error text. No match is G. Curl transport failures are classified structurally in the helper.",
+      "ladder": [
+        { "class": "A", "status": "401" },
+        { "class": "G", "status": "403", "match": "moderation|flagged", "note": "moderation refusal, not auth" },
+        { "class": "A", "status": "403" },
+        { "class": "B", "status": "402" },
+        { "class": "D", "status": "404" },
+        { "class": "C", "status": "429|502|503|529" },
+        { "class": "G", "status": "408" },
+        { "class": "D", "status": "400", "match": "not a valid model|model .*(not found|does not exist|is not available)|no endpoints found|no allowed providers" },
+        { "class": "G", "status": "400", "match": "context length|maximum context|too many tokens|prompt is too long" },
+        { "class": "A", "status": "400" },
+        { "class": "F", "status": "5[0-9][0-9]" },
+        { "class": "D", "match": "no endpoints found|not a valid model" },
+        { "class": "B", "match": "insufficient credits|credit" }
+      ]
+    }
+  }
+}

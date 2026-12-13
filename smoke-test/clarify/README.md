@@ -68,7 +68,7 @@ Different from `/cross-ai-review`'s smoke test, where "passing" is "the cycle co
 - The packet ends with a `## Next steps for the user` section that explains how to read entries, fill in decisions, ask follow-up questions (in chat or via `Further comments`), apply filled decisions, defer entries, and when to re-run. The packet is self-documenting for a cold open later — a user who closes Claude and comes back days later has everything they need.
 - If `--analyst codex` or `--analyst gemini` was used, the packet's `**Analyst**:` header field reflects that, every entry's `**Source**:` line attributes to the same analyst (substitutive design — one analyst per run), and a per-call audit file `<call-started>-<cli>-iter-P1-1-1.md` is in the run folder. If the chosen analyst halts mid-run (any halt class), `/clarify` HALTS the entire run — no packet is produced and the chat reply names the halt class. Default-analyst (claude) runs have neither the audit file nor a halt path (Claude is the in-process host; "halt" here would manifest as an artifact-unreadable error or similar surprise).
 
-If the packet hits the **warn** or **fail** band above, that's a soft-to-strong signal something is off (likely a too-low `thinking_level` causing the model to skim, or the reviewer treating this artifact as a `/cross-ai-review` correctness check rather than a `/clarify` decision-support pass). Try increasing `thinking_level` to `deep` in `~/.claude/cross-ai-review-config.json` and re-run.
+If the packet hits the **warn** or **fail** band above, that's a soft-to-strong signal something is off (likely a too-low `thinking_level` causing the model to skim, or the reviewer treating this artifact as a `/cross-ai-review` correctness check rather than a `/clarify` decision-support pass). Try increasing `thinking_level` to `deep` in `~/.claude/cross-ai-review-config.json` and re-run (this only affects a Codex, Grok or OpenRouter analyst; Gemini and agy record thinking as `unsupported` and use the CLI default).
 
 ## Variations to try
 
@@ -88,7 +88,11 @@ If the packet hits the **warn** or **fail** band above, that's a soft-to-strong 
 
 - **Run /cross-ai-review on the post-decision artifact**: after the requirements doc has absorbed the user's decisions, run `/cross-ai-review sample-mobile-app-requirements.md`. The cycle should now find few or no `kind=ambiguity` findings — it found the original ambiguities resolved into intent. This is the natural handoff between the two commands.
 
-- **Verify the halt-on-missing-analyst behavior**: invoke `/clarify --analyst codex sample-mobile-app-requirements.md` while Codex is uninstalled or unauthed. The expected outcome is a HALT — `/clarify` should refuse to produce a packet, instead writing halt artifacts to the run folder and reporting the halt in the chat reply. It must NOT silently fall back to claude (which would change the packet character without user consent — substitutive design + no autonomous decision-making). Restore Codex auth afterward to verify the success path.
+- **Verify the halt-on-missing-analyst behavior**: invoke `/clarify --analyst codex sample-mobile-app-requirements.md` while Codex is uninstalled or signed out. The expected outcome is a HALT with no packet, in one of two shapes (clarify.md Setup step 3 and Hard rule #3):
+  - **Uninstalled** (not in `providers`, not on PATH, or no helper): a **setup halt** — a diagnostic chat reply naming the missing prerequisite. No analyst call is made, so no per-call audit or `halt-classification.md` is written.
+  - **Installed but signed out**: setup does not check auth, so the analyst is invoked and halts as Class A; `/clarify` writes the halt-variant per-call audit and `halt-classification.md` to the run folder and reports the halt in the chat reply.
+
+  In both cases it must NOT silently fall back to claude (which would change the packet character without user consent — substitutive design + no autonomous decision-making). Restore Codex auth afterward to verify the success path.
 
 ## Cleanup
 

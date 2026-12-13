@@ -2,8 +2,8 @@
 
 A self-contained starter pack for **two complementary Claude Code slash commands**:
 
-- **`/cross-ai-review`** — the main workflow. An autonomous review cycle where two CLI-based AI reviewers (OpenAI's Codex and Google's Gemini) evaluate a settled artifact against its declared upstream authority, and Claude Code (the agent reading this) judges each finding's validity and applies the valid ones (apply mode) or records them (report mode).
-- **`/clarify`** — the companion. Surfaces ambiguities, missing decisions, hidden assumptions, and unresolved tradeoffs in an artifact BEFORE it is settled — output is a decision packet for the user, not edits. Claude is the host (always orchestrates and applies decisions). The **analyst** — the entity that surfaces ambiguities — defaults to Claude, with `--analyst codex` or `--analyst gemini` available as alternative single-analyst-per-run substitutions for a fresh perspective.
+- **`/cross-ai-review`** — the main workflow. An autonomous review cycle where two CLI-based AI reviewers (by default OpenAI's Codex and Google's Gemini, with xAI's Grok also supported, and OpenRouter's API as an optional paid fallback) evaluate a settled artifact against its declared upstream authority, and Claude Code (the agent reading this) judges each finding's validity and applies the valid ones (apply mode) or records them (report mode).
+- **`/clarify`** — the companion. Surfaces ambiguities, missing decisions, hidden assumptions, and unresolved tradeoffs in an artifact BEFORE it is settled — output is a decision packet for the user, not edits. Claude is the host (always orchestrates and applies decisions). The **analyst** — the entity that surfaces ambiguities — defaults to Claude, with `--analyst <provider>` (any configured provider with an installed helper — e.g. `codex`, `gemini`, `grok`) available as alternative single-analyst-per-run substitutions for a fresh perspective.
 
 The two commands share the same provider config and reviewer helpers but serve **different stages of artifact maturity**:
 
@@ -22,10 +22,10 @@ Together they harden artifacts at both ends: `/clarify` makes the intent deliber
 | `cross-ai-review-claude-section.md` | **CLAUDE.md stub** (~2.9k chars) — installed/merged into `~/.claude/CLAUDE.md`. Always-loaded. Contains the when-to-offer trigger, a one-paragraph read-only + output-modes summary, and a pointer to the methodology file. |
 | `cross-ai-review-methodology.md` | **Methodology authority** (~145k chars, v1) — installed to `~/.claude/cross-ai-review-methodology.md`. Loaded on demand by the slash command's Step 0, NOT auto-loaded into every Claude session. Defines the cycle's rules, formats, halt taxonomy, validity rubric, severity baseline, layered review pattern, six review primitives (P1-P6), pipeline structure (mechanical-pre → semantic → mechanical-post), output modes (apply / report), thinking levels, audit artifact formats, and per-CLI recipes. |
 | `cross-ai-review.md` | **Execution authority for `/cross-ai-review`** — the slash command (installed to `~/.claude/commands/`). Orchestrates the cycle following the methodology, which it loads as Step 0 of every invocation. |
-| `clarify.md` | **Execution authority for `/clarify`** — the companion slash command (installed to `~/.claude/commands/`). Self-contained: hard rules + workflow + decision-packet format are inline in this file. Reuses `~/.claude/cross-ai-review-config.json` and the helper scripts when the analyst is codex or gemini (per `--analyst` flag). |
+| `clarify.md` | **Execution authority for `/clarify`** — the companion slash command (installed to `~/.claude/commands/`). Self-contained: hard rules + workflow + decision-packet format are inline in this file. Reuses `~/.claude/cross-ai-review-config.json` and the helper scripts when the analyst is a non-claude provider (per `--analyst` flag). |
 | `cross-ai-review-config.example.json` | Example provider/model/role config (installed to `~/.claude/cross-ai-review-config.json`). Shared by both `/cross-ai-review` and `/clarify`. |
 | `project-extension-template.md` | Optional per-project rigor extension template for `/cross-ai-review` (project-specific severity rules, evaluation criteria, layered DAG / peer-mode scope declaration, P3-P6 primitive declarations, etc.). Not used by `/clarify`. |
-| `helpers/` | Wrapper scripts for reviewer CLIs — `.sh` (bash) and `.ps1` (PowerShell) versions of `codex-call` and `gemini-call`. INSTALL.md detects platform and copies the matching pair to `~/.claude/cross-ai-review-helpers/`. Reduces per-call permission-prompt friction. Used by `/cross-ai-review` (always; for the iterating + cross-check + verify reviewers) and by `/clarify` (when the analyst is codex or gemini). |
+| `helpers/` | Wrapper scripts for reviewer CLIs — `.sh` (bash) and `.ps1` (PowerShell 7+ / `pwsh` — not Windows PowerShell 5.1) versions of `codex-call`, `gemini-call` and the gated `agy-call`, plus `grok-call.sh` and the OpenRouter API helper `openrouter-call.sh` (both bash only for now). INSTALL.md detects platform and copies the matching set to `~/.claude/cross-ai-review-helpers/`. Reduces per-call permission-prompt friction. Used by `/cross-ai-review` (always; for the iterating + cross-check + verify reviewers) and by `/clarify` (when the analyst is a non-claude provider). |
 | `smoke-test/` | Install-verification fixtures, with parallel subfolders per command. `smoke-test/cross-ai-review/sample-artifact.md` is the deliberately-flawed spec for `/cross-ai-review`; `smoke-test/clarify/sample-mobile-app-requirements.md` is the deliberately-under-specified mobile-app spec for `/clarify`. Each subfolder has its own `README.md` with run instructions and pass/warn/fail thresholds. The top-level `smoke-test/README.md` is an index. |
 | `LICENSE` | MIT |
 
@@ -36,13 +36,24 @@ You need:
 1. **Claude Code** — installed and able to run slash commands in your target workspace.
 2. **At least one** AI provider CLI:
    - **Codex CLI** (OpenAI) — https://github.com/openai/codex. Verify with `codex --version` and `codex login status`.
-   - **Gemini CLI** (Google) — https://github.com/google-gemini/gemini-cli. Verify with `gemini --version`.
+   - **Gemini CLI** (Google) — https://github.com/google-gemini/gemini-cli. Verify with `gemini --version`. Deprecated by Google; it stops working in January 2027. New installs should use agy (below) for Google models.
+   - **Grok CLI** (xAI) — the `grok` command (tested with v1.0.96 and Grok Build 2.0.13). Authenticate with `grok login`; verify with `grok models` (prints "You are logged in" and the available models). Bash platforms only for now (no PowerShell helper yet).
+   - _Optional:_ **Antigravity CLI** (`agy` ≥ 1.5.20; macOS, Linux and Windows). Google's successor to the Gemini CLI, which Google has deprecated and which stops working in January 2027; prefer agy for Google models. Its helper enforces read-only per call via agy's session-only `--settings` (your global agy settings are not touched). Run `smoke-test/agy-readonly-gate/run.sh` (or `run.ps1` on Windows PowerShell) once and get `GATE: PASS` before adding agy to your config. agy also runs hooks from the reviewed repository's `.agents/hooks.json`, which the deny-list and gate do not cover, so check for that file before reviewing a repository with agy.
 
-Using both providers is recommended (true cross-AI review needs two reviewers); one works in single-reviewer mode (degraded but still useful — see methodology § Configuration → Single-reviewer mode degradation for what's preserved and what's skipped).
+   > **Read-only covers the reviewer model, not hooks.** For every reviewer CLI, the helpers stop the model from writing or running commands, but hooks and MCP servers configured for that CLI itself (and, for agy, in the reviewed repository) still load during a review. Keep them free of anything that writes. See methodology § Read-only is non-negotiable → Known residual risk.
+   - _Optional:_ **OpenRouter API** (bash platforms; needs `curl`, `jq` and `OPENROUTER_API_KEY` in the environment). Not a CLI: the helper sends the prompt with no tools, so the model only answers, and every call spends prepaid credit. The example config lists it **last** in `role_preference`, as a fallback for when a CLI reviewer is unavailable or out of quota, but it is never used on its own: when a run would turn to it, Claude stops, shows the current balance, and asks you whether to use it for that run and with what budget. Your answer covers that run only. Two safety stops sit under the approval: a per-call `--max-cost` guard (default 1.00 USD) and a balance floor (`min_balance_usd`, default 5.00) below which no call is made.
 
-Each provider's billing terms and model availability change over time and vary by region — check OpenAI's and Google's documentation. The cycle is billing-model-agnostic: it just needs your account to be able to invoke the configured models.
+Using at least two providers is recommended (true cross-AI review needs two reviewers); one works in single-reviewer mode (degraded but still useful — see methodology § Configuration → Single-reviewer mode degradation for what's preserved and what's skipped). A fallback exists only when a provider besides the two role holders resolved available at startup. If an earlier `role_preference` entry is unavailable, a later entry fills its role and is not a spare. If no other eligible provider remains, a Class B halt then stops the run as `B-providers-exhausted` (see below).
 
-Optional: `jq` (for JSON inspection) and `ripgrep` / `rg`. Installable via Homebrew (macOS), apt/dnf (Linux), or scoop/winget/choco (Windows).
+### Reviewer selection
+
+Reviewer selection is **config-driven only** — there is no per-run reviewer flag. In `~/.claude/cross-ai-review-config.json`, `role_preference` lists providers in order: the first available one is the iterating reviewer, the next is the cross-check reviewer, and any later entries are fallbacks. Each provider block's `models` list is that provider's model preference chain.
+
+If a reviewer halts mid-run with **Class B** (account quota or prepaid-credit exhaustion), `/cross-ai-review` moves that role to the next provider in `role_preference` that resolved available at startup (skipping the provider holding the other role and any provider that already hit Class B this run), prints a `[fallback]` line, and continues, as long as the optional `layer_aggregate_cap` still leaves room for the replacement call. If no provider remains, it halts. If the cap is already used up, it prints `[fallback] … PENDING — not issued (layer_aggregate_cap)` and halts. Other halt classes keep their own policies: C (capacity) and D (model not on account) try the next model in the same provider's `models` list, F (suspected transient) gets one retry, and A (auth), E (silent model fallback) and G (unclassified) stop the run. `/clarify` never falls back — its analyst is the one you chose.
+
+Each provider's billing terms and model availability change over time and vary by region — check OpenAI's, Google's, and xAI's documentation. The cycle is billing-model-agnostic: it just needs your account to be able to invoke the configured models.
+
+`jq` is **required** on bash platforms for every helper (Codex, Gemini, Grok, agy, OpenRouter) and the agy gate (a native Windows PowerShell install can skip it; that install needs PowerShell 7+ (`pwsh`), since the `.ps1` helpers declare `#Requires -Version 7.0`). Optional: `ripgrep` / `rg`. Both are installable via Homebrew (macOS), apt/dnf (Linux), or scoop/winget/choco (Windows).
 
 ## Install
 
@@ -61,9 +72,9 @@ In any project, after install you have **two slash commands**:
 /clarify         <path-to-artifact-or-description>
 ```
 
-For `/cross-ai-review`, the argument can be a single file, multiple files, a git commit SHA, or `uncommitted`. For `/clarify`, the argument is a single file or multiple files OR a free-form description (when the artifact isn't yet written down) PLUS an optional `--analyst <claude | codex | gemini>` flag (default `claude`) selecting which model surfaces the ambiguities. `/clarify` does NOT accept git commit SHAs / `uncommitted` — those are `/cross-ai-review`-only because they imply the artifact has past intent formation.
+For `/cross-ai-review`, the argument can be a single file, multiple files, a git commit SHA, or `uncommitted`. For `/clarify`, the argument is a single file or multiple files OR a free-form description (when the artifact isn't yet written down) PLUS an optional `--analyst <name>` flag (`claude` — the default — or any configured provider with an installed helper, e.g. `codex`, `gemini`, `grok`) selecting which model surfaces the ambiguities. `/clarify` does NOT accept git commit SHAs / `uncommitted` — those are `/cross-ai-review`-only because they imply the artifact has past intent formation.
 
-The first thing each slash command prints is a config line naming the resolved provider configuration. `/cross-ai-review`'s line additionally names the dependency DAG (for multi-artifact reviews); `/clarify`'s line names the resolved analyst (`claude` by default; `codex (model_slug)` or `gemini (model_slug)` if `--analyst` was used).
+The first thing each slash command prints is a config line naming the resolved provider configuration. `/cross-ai-review`'s line additionally names the dependency DAG (for multi-artifact reviews); `/clarify`'s line names the resolved analyst (`claude` by default; `<provider> (model_slug)`, e.g. `codex (gpt-5.5)` or `grok (grok-4.7)`, if `--analyst` was used).
 
 ## When to use `/clarify` vs `/cross-ai-review`
 
@@ -87,7 +98,7 @@ If you're not sure: try `/clarify` first. If the packet has `Total entries: 0`, 
 - **`clarify-packet.md`** — the decision packet. **Each entry has two zones:**
   - **Host-written analysis (8 fields)**: question, why it matters, choices (with pros/cons inline under each option), recommendation, reason, impact if left unresolved, suggested artifact update after deciding, source attribution.
   - **User-fill-in `Your decision` block (2 fields)**: `My choice` (the option label the user picks; blank = defer) and `Further comments` (optional notes, follow-up questions for Claude, or dissent from the recommendation).
-- **`<call-started>-<cli>-iter-P1-1-1.md`** — per-call analyst audit, present only when `--analyst codex` or `--analyst gemini` was used (one call per `/clarify` run; substitutive design, not multi-reviewer cross-check). Same filename grammar as `/cross-ai-review`'s per-call files; the `iter` segment reflects that this is the analyst's single surfacing call (not a cross-check phase, which doesn't exist in `/clarify`).
+- **`<call-started>-<cli>-iter-P1-1-1.md`** — per-call analyst audit, present only when a non-claude analyst (`--analyst codex`, `gemini`, `grok`, …) was used (one call per `/clarify` run; substitutive design, not multi-reviewer cross-check). Same filename grammar as `/cross-ai-review`'s per-call files; the `iter` segment reflects that this is the analyst's single surfacing call (not a cross-check phase, which doesn't exist in `/clarify`).
 
 The packet doubles as the user's workspace: read the question + choices + recommendation, fill in `My choice` and (if helpful) `Further comments`, then ask Claude to apply the filled packet to the target artifact. **One file end-to-end** — no separate decisions template to coordinate with.
 
@@ -110,17 +121,20 @@ Most artifacts converge in 1–3 cycles. The 0-entries response is the explicit 
 
 ### Multi-analyst /clarify (optional)
 
-After Claude (the default analyst) returns 0 entries, you can OPTIONALLY re-run with `--analyst codex` or `--analyst gemini` for a different perspective. Each analyst surfaces different ambiguities; running them in sequence can catch things one model alone might miss.
+After Claude (the default analyst) returns 0 entries, you can OPTIONALLY re-run with `--analyst <provider>` (any provider in your config whose CLI and helper are installed) for a different perspective. Each analyst surfaces different ambiguities; running them in sequence can catch things one model alone might miss.
 
 ```sh
 /clarify <artifact>                        # default: analyst = claude (host)
 /clarify --analyst codex <artifact>        # analyst = codex; claude orchestrates
 /clarify --analyst gemini <artifact>       # analyst = gemini; claude orchestrates
+/clarify --analyst grok <artifact>         # analyst = grok; claude orchestrates
 ```
+
+(`--analyst agy` also works once agy is configured and its read-only gate has passed.)
 
 Substitution, not addition: each `/clarify` run has exactly **one analyst**. The flag swaps the analyst; it does NOT consult multiple analysts in one run.
 
-If multiple analysts each surface no further material ambiguities, the artifact is **reasonably clarified from those configured perspectives**. This is a confidence signal, not a guarantee of completeness — the user remains the decision authority. Different analysts may not agree on what's ambiguous; agreement (in the form of "all three returned 0") raises confidence, but only the user knows the domain well enough to judge whether intent is fully settled.
+If multiple analysts each surface no further material ambiguities, the artifact is **reasonably clarified from those configured perspectives**. This is a confidence signal, not a guarantee of completeness — the user remains the decision authority. Different analysts may not agree on what's ambiguous; agreement (in the form of "every analyst returned 0") raises confidence, but only the user knows the domain well enough to judge whether intent is fully settled.
 
 For the full `/clarify` rules, see `~/.claude/commands/clarify.md` (the slash command's execution authority is inline — there's no separate methodology file because the cycle is much simpler than `/cross-ai-review`'s).
 
@@ -135,7 +149,7 @@ The cycle runs in one of two modes per invocation:
 
 Apply is the default for "make my artifact better." Report is for "tell me what's wrong; I'll decide what to fix" — useful when you want a second opinion without authorizing autonomous edits, or when the artifact lives in a system you don't want Claude editing through this cycle (e.g., shared docs, frozen branches).
 
-Both modes use the same reviewer infrastructure, the same halt taxonomy (silent model fallback always halts; quota errors halt; etc.), and the same per-call audit format. Differences are documented in methodology § Output modes.
+Both modes use the same reviewer infrastructure, the same halt taxonomy (silent model fallback always halts; quota errors switch the role to the next `role_preference` provider, or halt if none remains; etc.), and the same per-call audit format. Differences are documented in methodology § Output modes.
 
 ## Reading the audit trail
 
@@ -185,7 +199,7 @@ The unified per-call grammar is `<call-started>-<cli-or-host>-<phase-short>-<pri
 | Segment | Meaning |
 |---|---|
 | `<call-started>` (e.g. `20260430T223050`) | When this call started (YYYYMMDD T HHMMSS UTC) |
-| `<cli-or-host>` (e.g. `codex`, `gemini`, `host`) | The CLI invoked for semantic phases, or the literal `host` for mechanical phases |
+| `<cli-or-host>` (e.g. `codex`, `gemini`, `grok`, `host`) | The CLI invoked for semantic phases, or the literal `host` for mechanical phases |
 | `<phase-short>` | One of: `iter` (semantic-iterate), `xchk` (semantic-cross-check), `vfy` (semantic-verify), `mpre` (mechanical-pre), `mpost` (mechanical-post) |
 | `<primitive>` | One of: `P1` / `P2` / `P3` / `P4` / `P5` / `P6` (or `none` during transition) |
 | `<O>` | **Outer cycle** — re-runs (1, 2, 3) when edits applied and the primitive needs another full pass |
@@ -261,6 +275,7 @@ You invoke `/cross-ai-review docs/architecture.md` against a single architecture
          host=claude(orchestrator)
          iterating=codex(gpt-5.5, thinking=deep)
          cross-check=gemini(gemini-3.1-pro-preview, thinking=deep)
+         reviewers: codex=available, gemini=available, grok=not-installed
          scope=single-artifact  output_mode=apply  mode=cross-AI
 [L=0 P1 mpre] (skipped — P1 has no mechanical pre-check)
 [L=0 P1 O=1 N=1 codex] 9 findings (1 fail, 2 inconsistency, 2 gap, 1 ambiguity, 3 pass)
@@ -277,7 +292,7 @@ You invoke `/cross-ai-review docs/architecture.md` against a single architecture
   novel=3 reg=3 applied=3 verdict=request_changes
 [L=0 P1 mpost] (skipped — P1 has no mechanical post-check)
 [L=0 P1 O=1 done] edits_applied=22 growth=+54 lines (cycle 1, expected) → continuing to L=0 P1 O=2
-[L=0 P1 O=2 disposition] prior=12 → resolved=18 still_open=0 changed=2 n/a=2
+[L=0 P1 O=2 disposition] prior=22 → resolved=18 still_open=0 changed=2 n/a=2
 ... (additional outer cycles + per-layer final self-critique) ...
 [review-summary] all layers settled → tmp/cross-ai-review/<RUN_ID>/review-summary.md written
 ```
@@ -285,7 +300,7 @@ You invoke `/cross-ai-review docs/architecture.md` against a single architecture
 What to read:
 
 - **`[L=0 P1 O=<O> N=<N>]`** is the location: layer 0, primitive P1, outer cycle O, inner iteration N. Counts on the second line: `novel` = new content tuples this iteration; `applied` = host-edited findings; `reg` = regressions (a prior-iteration `pass` flipped to non-pass).
-- The trend `9 → 6 → 4 → 3` (then `0 actionable` at N=4) is **set-stability convergence**: the iterating reviewer found 9 issues on first pass; after host applied 6 of them, iter-2 found 4 net-new issues introduced or surfaced by those fixes; iter-3 found 2; iter-4 found 0 actionable + 3 pass observations confirming the prior fixes. The cap of 4 was reached without a clean approve, so the cycle force-progressed to cross-check.
+- The trend `9 → 6 → 4 → 3` (only `1 actionable` left at N=4) is **set-stability convergence**: the iterating reviewer returned 9 findings on first pass (6 actionable, 3 pass) and the host applied the 6; iter-2 found 4 net-new issues introduced or surfaced by those fixes; iter-3 found 2; iter-4 found 1 actionable (applied) + 2 pass observations confirming the prior fixes. The cap of 4 was reached without a clean approve, so the cycle force-progressed to cross-check.
 - **Cross-check (Gemini)** found 6 distinct issues Codex missed — the cross-vendor second opinion's main value. The host applied all 6 as valid.
 - **Verify (Codex)** caught 3 regressions the cross-check fixes introduced — exactly the case the verify phase exists to catch.
 - The cycle then runs outer cycle 2 (with a disposition pass first, comparing prior findings to the current artifact state), continuing until set-stability or the 3-outer-cycle cap.
@@ -302,6 +317,7 @@ You invoke `/cross-ai-review --report docs/architecture.md`. Chat output:
          host=claude(orchestrator)
          iterating=codex(gpt-5.5, thinking=deep)
          cross-check=gemini(gemini-3.1-pro-preview, thinking=deep)
+         reviewers: codex=available, gemini=available, grok=not-installed
          scope=single-artifact  output_mode=report  mode=cross-AI
 [L=0 P1 mpre] (skipped — P1 has no mechanical pre-check)
 [L=0 P1 iterate codex] 12 findings (3 fail, 2 amb, 1 gap, 1 risk, 5 pass)
@@ -352,7 +368,7 @@ The artifact is **unchanged**. The cycle ran each phase **once** (no inner-itera
 ## Aggregate counts
 - Total findings: 16
 - By severity: 2 critical, 5 high, 6 medium, 3 low
-- By kind: 5 fail, 4 inconsistency, 4 gap, 2 ambiguity, 1 risk
+- By kind: 5 fail, 1 inconsistency, 1 gap, 2 ambiguity, 1 risk, 6 pass
 - By primitive: 16 (P1)
 - By origin: 10 iterating-reviewer, 6 cross-check-reviewer
 ```
@@ -383,10 +399,10 @@ See `cross-ai-review-methodology.md` § Layered review pattern (including § DAG
 
 ## Where to learn more
 
-- **`cross-ai-review-methodology.md`** is the canonical reference for the `/cross-ai-review` cycle: methodology, halt taxonomy, validity rubric, severity baseline, configuration, layered review pattern, audit artifact formats, per-CLI recipes. After install it's at `~/.claude/cross-ai-review-methodology.md` and is loaded on demand by the slash command's Step 0 (not auto-loaded into every Claude session — that keeps `CLAUDE.md` lean). `/clarify` does NOT load this file; its rules are inline in `clarify.md`.
+- **`cross-ai-review-methodology.md`** is the canonical reference for the `/cross-ai-review` cycle: methodology, halt taxonomy, validity rubric, severity baseline, configuration, layered review pattern, audit artifact formats, per-CLI recipes. After install it's at `~/.claude/cross-ai-review-methodology.md` and is loaded on demand by the slash command's Step 0 (not auto-loaded into every Claude session — that keeps `CLAUDE.md` lean). `/clarify` keeps its rules inline in `clarify.md` and loads this file only when a non-claude analyst is used — and then only the audit-format and halt-taxonomy sections it needs (§ Per-call markdown file, § `halt-classification.md` format, § Halt-signal taxonomy).
 - **`cross-ai-review-claude-section.md`** is the slim stub that gets merged into `~/.claude/CLAUDE.md`. It carries the when-to-offer triggers for both `/cross-ai-review` and `/clarify`, the read-only summary, and pointers to the methodology and slash-command files — just enough to make Claude proactively suggest the right command without auto-loading the full methodology.
 - **`cross-ai-review.md`** is the `/cross-ai-review` slash command — the procedural script that orchestrates the verification cycle. Reads short; loads the methodology file in Step 0 and refers to its sections by name throughout.
-- **`clarify.md`** is the `/clarify` slash command — self-contained: hard rules, workflow, and decision-packet format are all inline. No companion methodology file (the cycle is much simpler than `/cross-ai-review`'s — no halt taxonomy, no iteration loop, no audit-trail formalism).
+- **`clarify.md`** is the `/clarify` slash command — hard rules, workflow, and decision-packet format are all inline. No companion methodology file of its own (the cycle is much simpler than `/cross-ai-review`'s — no iteration loop). With the default claude analyst it needs nothing else; with a non-claude analyst it also reads the methodology's per-call audit template, `halt-classification.md` format, and halt taxonomy (classes A–G).
 - **`project-extension-template.md`** is what you'd add to a specific project's `CLAUDE.md` to declare `/cross-ai-review`-specific severity rules, evaluation criteria, authority-document DAG (layered or peer-mode), and (optionally) override the global provider config. Not used by `/clarify`.
 - **`smoke-test/cross-ai-review/sample-artifact.md`** + **`smoke-test/clarify/sample-mobile-app-requirements.md`** are the install-verification fixtures for `/cross-ai-review` and `/clarify` respectively. Each subfolder has its own `README.md`; the top-level `smoke-test/README.md` is an index.
 

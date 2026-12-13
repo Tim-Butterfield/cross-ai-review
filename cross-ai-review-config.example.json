@@ -8,8 +8,17 @@
     "gemini": {
       "models": ["gemini-3.1-pro-preview", "gemini-3-flash-preview"],
       "thinking_level": "standard"
+    },
+    "grok": {
+      "models": ["grok-4.7", "grok-4.6"],
+      "thinking_level": "standard"
+    },
+    "openrouter": {
+      "models": ["x-ai/grok-4.7"],
+      "thinking_level": "standard",
+      "min_balance_usd": 5.00
     }
   },
-  "role_preference": ["codex", "gemini"],
+  "role_preference": ["codex", "gemini", "grok", "openrouter"],
   "layer_aggregate_cap": null
 }

@@ -19,11 +19,11 @@ After completing the install (per the parent directory's `INSTALL.md`):
    /cross-ai-review sample-artifact.md
    ```
 
-3. **First-run permission prompt**: the first time the host invokes a reviewer helper, Claude Code shows a permission prompt for either `~/.claude/cross-ai-review-helpers/codex-call.sh *` or `~/.claude/cross-ai-review-helpers/gemini-call.sh *` (depending on which CLI is iterating). **Choose "always allow" to grant session-long approval scoped to the helper path.** Do this once per helper. If the prompt offers an overbroad pattern like `bash *`, refuse — that would grant any-bash-command rights for the session. (See methodology § Hard rule 5 for why the helper path is the safe scope.)
+3. **First-run permission prompt**: the first time the host invokes a reviewer helper, Claude Code shows a permission prompt for either `~/.claude/cross-ai-review-helpers/codex-call.sh *` or `~/.claude/cross-ai-review-helpers/gemini-call.sh *` (depending on which CLI is iterating). **Choose "always allow" to grant session-long approval scoped to the helper path.** Do this once per helper. If the prompt offers an overbroad pattern like `bash *`, refuse — that would grant any-bash-command rights for the session. (See the slash command `cross-ai-review.md` § Hard rules → 5 for why the helper path is the safe scope.)
 
 4. Claude will execute the cycle. You should see:
    - A `[config]` line on the first line of output naming the loaded config path, the resolved iterating + cross-check role assignments, the resolved scope (`scope=single-artifact`), and `output_mode=apply` (default; this confirms the runtime config-load is working).
-   - A `tmp/cross-ai-review/<RUN_ID>/` directory created (located at `smoke-test/tmp/cross-ai-review/<RUN_ID>/` if running outside a git worktree, or at the git repo root's `tmp/cross-ai-review/<RUN_ID>/` if `smoke-test/` is inside a git repo — per methodology § Persistence to canonical run directory).
+   - A `tmp/cross-ai-review/<RUN_ID>/` directory created (the slash command resolves the root with `git rev-parse --show-toplevel`, falling back to the current directory: if the pack is a git clone it lands at the pack root's `tmp/cross-ai-review/<RUN_ID>/`; outside a git worktree it lands at `smoke-test/cross-ai-review/tmp/cross-ai-review/<RUN_ID>/` — per `cross-ai-review.md` Setup step 2 and methodology § Persistence to canonical run directory).
    - A consolidated per-call markdown file matching the unified grammar `<call-started>-<cli>-iter-P1-1-1.md` (e.g., `20260501T220000-codex-iter-P1-1-1.md` if Codex is iterating; `*-gemini-iter-P1-1-1.md` if Gemini is iterating). The file contains the call metadata (Layer + Primitive=P1 + Phase=semantic-iterate + Role=iterating + Output mode=apply + Thinking level), reviewer's findings, the host's per-finding decisions, the addressed context that was sent (N/A on the first call), the halt event (None), and the raw stderr capture — all in one human-readable file.
    - The iterating reviewer producing 3-5+ findings (visible in the markdown file's `## Findings` section).
    - A verdict of `request_changes` or `block` (not `approve`).
@@ -51,9 +51,9 @@ The sample-artifact contains the following issues, which any reasonable AI revie
 | DoD without measurable criteria | Definition of Done | `gap` |
 | Duplicate logging-to-stderr-and-file in error handling without explicit policy | Error Handling | `risk` or `inconsistency` |
 
-A passing smoke test surfaces **at least 4 of these 9** flaws. If the configured iterating reviewer returns only 1-2 findings or returns `approve`, that's a soft signal something is off (e.g., a too-low `thinking_level` causing the model to skim, an unusually-cached prompt, or the artifact having been pre-fixed by a prior run). It is NOT a sign of silent model fallback — silent fallback halts as Class E unconditionally per the methodology, surfacing as a Class E halt event in `tmp/cross-ai-review/<RUN_ID>/halt-classification.md` rather than a quiet finding-count drop.
+A passing smoke test surfaces **at least 4 of these 9** flaws. If the configured iterating reviewer returns only 1-2 findings or returns `approve`, that's a soft signal something is off (e.g., a too-low `thinking_level` causing the model to skim, an unusually-cached prompt, or the artifact having been pre-fixed by a prior run). A low count alone neither proves nor rules out silent model fallback. A **detected** model mismatch always halts as Class E, surfacing as a Class E halt event in `tmp/cross-ai-review/<RUN_ID>/halt-classification.md` rather than a quiet finding-count drop; how much each provider can detect differs (see the parent `INSTALL.md` Step 9c).
 
-If you do see fewer than expected findings: try increasing `thinking_level` in `~/.claude/cross-ai-review-config.json` to `deep`, or re-run with a freshly-copied sample-artifact.md (in case prior fixes were applied). If the cycle halts on the first call instead of producing findings, see the parent `INSTALL.md` Step 9 (smoke test) and § Halt-signal taxonomy in the methodology.
+If you do see fewer than expected findings: try increasing `thinking_level` in `~/.claude/cross-ai-review-config.json` to `deep` (Codex, Grok or OpenRouter only; Gemini and agy record thinking as `unsupported` and use the CLI default), or re-run with a freshly-copied sample-artifact.md (in case prior fixes were applied). If the cycle halts on the first call instead of producing findings, see the parent `INSTALL.md` Step 9 (smoke test) and § Halt-signal taxonomy in the methodology.
 
 ## Stopping the smoke test
 
@@ -65,7 +65,7 @@ The sample-artifact has so many flaws that the cycle would not realistically cle
 
 ## Cleanup after smoke test
 
-The run directory created by the smoke test (`tmp/cross-ai-review/<RUN_ID>/`) can be deleted after you've verified the install:
+The run directory created by the smoke test (`tmp/cross-ai-review/<RUN_ID>/`, under the pack root in a git clone, otherwise under this directory — see step 4 above) can be deleted after you've verified the install; run this from the directory that holds it:
 
 ```sh
 rm -rf tmp/cross-ai-review/
