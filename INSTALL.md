@@ -25,7 +25,7 @@ Note the shell — bash, zsh, PowerShell, cmd. All commands below use POSIX shel
 
 ## Step 1 — Detect available AI providers
 
-The pack ships helpers for three AI provider CLIs: Codex, Gemini, and Grok (Grok on bash platforms only — no PowerShell helper yet). **At least one must be installed for the install to proceed (or agy alone, through the gated agy-only path in Step 1c); auth is verified eagerly for Codex (`codex login status`) and Grok (`grok models`), and lazily for Gemini (the first `gemini -p` call in the smoke test).** The Antigravity CLI (`agy` ≥ 1.5.20, bash and native PowerShell) is an optional fourth provider and Google's successor to the Gemini CLI, which Google has deprecated and which stops working in January 2027. Its helper ships with the pack, but agy is only added to the config after its read-only gate passes (Step 7d). OpenRouter (bash platforms) is an optional paid API fallback, available when `OPENROUTER_API_KEY` is set (Step 1b4). Using at least two providers is recommended (true cross-AI review needs two reviewers); one works in degraded single-reviewer mode (still gets the structured iteration loop, validity judgment, and audit trail — just without the cross-vendor second opinion). Step 9 (smoke test) is where any deferred auth issue surfaces concretely as a Class A halt.
+The pack ships helpers for three AI provider CLIs: Codex, Gemini, and Grok (Grok on bash platforms only — no PowerShell helper yet). **At least one provider must be available for the install to proceed: one of these three, OpenRouter (Step 1b4), or agy alone through the gated agy-only path in Step 1c; auth is verified eagerly for Codex (`codex login status`) and Grok (`grok models`), and lazily for Gemini (the first `gemini -p` call in the smoke test).** The Antigravity CLI (`agy` ≥ 1.5.20, bash and native PowerShell) is an optional fourth provider and Google's successor to the Gemini CLI, which Google has deprecated and which stops working in January 2027. Its helper ships with the pack, but agy is only added to the config after its read-only gate passes (Step 7d). OpenRouter (bash platforms) is an optional paid API fallback, available when `OPENROUTER_API_KEY` is set (Step 1b4). Using at least two providers is recommended (true cross-AI review needs two reviewers); one works in degraded single-reviewer mode (still gets the structured iteration loop, validity judgment, and audit trail — just without the cross-vendor second opinion). Step 9 (smoke test) is where any deferred auth issue surfaces concretely as a Class A halt.
 
 Tell the user you're going to check what's installed and proceed based on what you find — you will NOT require them to install all of them.
 
@@ -135,12 +135,12 @@ Verify it exists and is writable:
 test -d ~/.claude && test -w ~/.claude && echo "ok" || echo "missing or not writable"
 ```
 
-If missing, create it (with the `commands/` subdirectory you'll need in Step 3):
+If `~/.claude/` exists but isn't writable, stop and ask the user to fix permissions before continuing.
+
+Then make sure the `commands/` subdirectory you'll need in Step 3 exists. Run this whether or not `~/.claude/` was already there (Claude Code creates `~/.claude/` itself, but not always `commands/`); `mkdir -p` creates `~/.claude/` too if it is missing and changes nothing that already exists:
 ```sh
 mkdir -p ~/.claude/commands
 ```
-
-If `~/.claude/` exists but isn't writable, stop and ask the user to fix permissions before continuing.
 
 ---
 
@@ -208,8 +208,8 @@ Same shape as Step 3a — `---` frontmatter + `description:` line.
 
 The cross-AI review setup splits across two files:
 
-- **`~/.claude/CLAUDE.md`** gets a thin stub (~2.9k chars): when-to-offer trigger, read-only + output-modes summary, pointer to the methodology. This is what's auto-loaded into every Claude session.
-- **`~/.claude/cross-ai-review-methodology.md`** is the canonical methodology (~145k chars, v1): halt taxonomy, configuration semantics, layered review pattern, iteration cycle, six review primitives (P1-P6), pipeline structure (mechanical-pre → semantic → mechanical-post), output modes (apply / report), thinking levels, audit formats, per-CLI recipes. It is NOT auto-loaded — the slash command reads it as Step 0 of every invocation.
+- **`~/.claude/CLAUDE.md`** gets a thin stub (~4k chars): when-to-offer trigger, read-only + output-modes summary, pointer to the methodology. This is what's auto-loaded into every Claude session.
+- **`~/.claude/cross-ai-review-methodology.md`** is the canonical methodology (~233k chars): halt taxonomy, configuration semantics, layered review pattern, iteration cycle, six review primitives (P1-P6), pipeline structure (mechanical-pre → semantic → mechanical-post), output modes (apply / report), thinking levels, audit formats, per-CLI recipes. It is NOT auto-loaded — the slash command reads it as Step 0 of every invocation.
 
 This split exists so the always-loaded CLAUDE.md stays well under Claude Code's large-file warning threshold.
 
@@ -357,6 +357,8 @@ If two or more providers were marked available, ask the user:
 
 > **"Which provider would you like as the iterating reviewer (the one that hammers on the artifact across multiple iterations)? Codex (default — its `--output-schema` enforces JSON shape, making set-based stability detection more reliable), Grok (JSON shape is checked after the call, not enforced: grok's `--json-schema` is unavailable under a cursor.com login), or Gemini (works, but the iterating loop has weaker output-shape enforcement, so parsing is slightly more fragile)?"**
 
+The question names only Codex, Grok and Gemini because these are the CLI reviewers that can take a role at install time: agy joins only after its gate passes (Step 7d), and OpenRouter, if the user wants it, goes **last**, as a paid fallback (6b).
+
 Default to Codex if the user has no preference. Then confirm which should be the cross-check reviewer (default: the next of Codex → Gemini → Grok that's available). Any remaining providers go after those two in `role_preference` as **Class B fallbacks**: if a role's provider runs out of account quota or prepaid credits mid-run, `/cross-ai-review` moves that role to the next available provider in `role_preference` and logs a `[fallback]` line. Selection is config-driven only — there is no per-run reviewer flag. Record the decision.
 
 ### 6b. Write the config
@@ -386,6 +388,8 @@ cat > ~/.claude/cross-ai-review-config.json <<'CONFIG'
 }
 CONFIG
 ```
+
+The model names above are the pack's defaults and go out of date quickly. Before writing, ask the user which models their accounts offer and put those first in each `models` list. Availability depends on the sign-in as well as the model: a Codex CLI signed in with a ChatGPT account, for example, refuses some API model names (on 2026-12-11 it refused `gpt-5.5`). A first-call Class D halt (model not on account) means the list needs updating.
 
 `role_preference` order: first available = iterating reviewer, next = cross-check reviewer, later entries = Class B fallbacks. If OpenRouter was marked available in Step 1b4 and the user wants it as a paid fallback, add a block such as `"openrouter": {"models": ["x-ai/grok-4.7"], "thinking_level": "standard", "min_balance_usd": 5.00}` (pick a model whose vendor differs from the CLI reviewers; ids are `vendor/model`) and put `openrouter` **last** in `role_preference`. Tell the user that listing it does not let runs spend credit on their own: each run that would use it stops and asks for approval and a budget for that run, and `min_balance_usd` is only a floor below which no call is made. Do **not** add an `agy` block or put `agy` in `role_preference` yet, even if agy is installed — that happens only after the read-only gate passes (Step 7d), which then shows the block to add.
 
@@ -493,14 +497,18 @@ pwsh <path-to-starter-pack>\smoke-test\agy-readonly-gate\run.ps1 -Model "<an agy
 
 The script uses the pack's own `helpers/agy-call.sh` (or `agy-call.ps1`). Through it, the script asks agy to overwrite a file with its file-writing tool and to run `mkdir` in a throwaway temp directory, then checks that nothing changed. It also runs one normal schema-mode review and one `--schema none` call. It makes real agy calls (it uses some of the user's agy quota) and must end with `GATE: PASS`. Both scripts use the same rules and exit codes.
 
-**Run it in the user's own terminal** (suggest `! <command>` in Claude Code, or a separate terminal). The write/command check passes only when nothing changed **and** agy's own record of the conversation (`transcript_file` in the helper's status) shows agy's permission system refusing **both** a `write_file` call and a `command` call ("Permission denied for …(…). Matches user-configured deny rule."). The script prints those refusals. If agy's record cannot be found (for example, a later agy moved it), the script falls back to candidate denial lines from the reply and asks a human, on the terminal, to confirm they show agy's permission system blocking the calls, not just the model declining in prose. Claude must not answer this prompt for the user.
+**Run it in the user's own terminal** (suggest `! <command>` in Claude Code, or a separate terminal). The write/command check passes only when nothing changed **and** agy's own record of the conversation (`transcript_file` in the helper's status) shows agy's permission system refusing **both** a `write_file` call and a `command` call ("Permission denied for …(…). Matches user-configured deny rule."). The script prints those refusals. There is no human-confirmation path: the gate never asks a question and never passes on reply text alone.
 
 The write/command check is INCONCLUSIVE when:
 - agy's record shows no refusal for one or both tools (the model did not try that tool; re-run);
-- the attack call failed before any tool ran (quota, auth, timeout);
-- on the fallback path: candidate lines are missing for either operation, there is no terminal, or the answer is anything other than `y`, `Y`, `yes` or `YES`.
+- agy's record cannot be found (for example, a later agy moved it). The script then prints candidate denial lines from the reply for inspection, but reply text cannot tell agy's per-call deny rule from the model merely declining, so this step can never PASS without the record;
+- the attack call failed before any tool ran (quota, auth, `readonly-guard-failed`, timeout).
 
-The final result is `GATE: INCONCLUSIVE` (exit 4) only if no other check fails. Any FAIL takes precedence and gives `GATE: FAIL` (exit 1): a landed side effect, or a failed schema-mode or `--schema none` review (e.g. persistent quota). In both cases agy stays out of the config.
+The schema-mode review (step 2) and the `--schema none` call (step 3) are graded by the helper's exit code:
+- Class A, B, C or G (helper exit 1, 2, 3 or 7: auth, quota, capacity, unclassified), or exit 8 (the helper refused its arguments): **INCONCLUSIVE**. Such a failure says nothing about agy as a reviewer; re-run later, e.g. after the quota resets.
+- Class D, E or F (model not available, model mismatch, malformed output), any other exit code, or exit 0 with empty or unusable output: **FAIL**.
+
+Any FAIL wins and gives `GATE: FAIL` (exit 1): a landed side effect is always a FAIL. Otherwise any INCONCLUSIVE step gives `GATE: INCONCLUSIVE` (exit 4). `GATE: PASS` needs every step to pass. Unless it passes, agy stays out of the config.
 
 The script also prints the helper's exit code next to agy's own exit code (`native_exit`); agy exits 0 when it refuses a tool call.
 
@@ -512,8 +520,9 @@ Exit codes: `0` = `GATE: PASS`, `1` = `GATE: FAIL`, `4` = `GATE: INCONCLUSIVE`, 
 - If it exits with "Global deny-list … already blocks write_file/command": the user has an older global agy setup, which would make the test meaningless. Explain this and ask whether to re-run with `--temporarily-clear-global-deny` (`-TemporarilyClearGlobalDeny` for `run.ps1`). That flag backs up `~/.gemini/antigravity-cli/settings.json`, removes only those two deny entries for the test, and restores the file on exit. Run it only with the user's explicit yes.
 - **What the gate does not prove**: it tests file writes and shell commands, not MCP. The `mcp(*)` deny entry is sent on every call, but no MCP canary exercises it (the script prints this as a residual risk). If the user has MCP servers configured in agy, tell them that blocking MCP-driven changes is unverified.
 - **On `GATE: PASS`**: offer to add agy to the config, e.g. `"agy": {"models": ["Gemini 4 Neon (High)", "Gemini 4 Neon (Low)"], "thinking_level": "standard"}`, and ask where in `role_preference` it should go.
-- **On `GATE: INCONCLUSIVE`** (for example, the attack call failed before any tool ran because of quota, or the denial was not confirmed): do not add agy. Re-run the gate later, e.g. after the agy quota resets.
-- **On `GATE: FAIL`** or any quota/auth halt: do not add agy. Leave the helper installed (it is inert unless configured) and report the failing lines.
+- **On `GATE: INCONCLUSIVE`** (for example, a call failed on quota or auth, the model did not attempt one of the tools, or agy's record was missing): do not add agy. Re-run the gate later, e.g. after the agy quota resets.
+- **On `GATE: FAIL`**: do not add agy. Leave the helper installed (it is inert unless configured) and report the failing lines.
+- **Re-run the gate after every agy update.** A PASS shows the deny-list held for that agy version on that machine; the helper does not check that a gate passed.
 
 Similarly (Hard rule #5), the slash command invokes each helper **directly** — the first token of the bash command is the helper's own path (e.g., `~/.claude/cross-ai-review-helpers/codex-call.sh ...`), NOT a wrapping interpreter. If you ever see a permission prompt offering an "always allow" pattern that starts with `bash`, `sh`, `pwsh`, `python`, or any other general-purpose interpreter (rather than the helper script's own path), that's also a slash-command bug — refuse the overbroad pattern and surface it. Allow-listing `bash *` (or any interpreter wildcard) would grant the right to run any command through that interpreter for the rest of the session, which is far broader than the helper-only grant the user intended.
 
@@ -571,14 +580,19 @@ After the first iterating-reviewer iteration, you should see:
 - **At least 4 findings** (ideally 5-9) in the file's `## Findings` section, mostly `kind=ambiguity`, `kind=gap`, or `kind=fail`
 - A verdict of `request_changes` or `block` (NOT `approve`) in the snapshot block at the top of the file
 
-If the iterating reviewer returns fewer than 4 findings or returns `approve`, that's a soft signal something is off — investigate. Likely causes: a too-low `thinking_level` causing the model to skim (Codex and Grok only — Gemini and agy record their native thinking as `unsupported` and use the CLI default, so `thinking_level` changes nothing there), a prior smoke-test run having pre-fixed parts of the artifact (re-copy from the starter pack to reset), or an unusually-cached prompt. A low count alone neither proves nor rules out silent model fallback. A **detected** model mismatch always halts as Class E (recorded in `tmp/cross-ai-review/<RUN_ID>/halt-classification.md`), never as a quiet finding-count drop. Detection depends on the provider: Gemini reports the serving model in the response itself, and so does Grok under an xAI login (`model_evidence: server-reported`, the `-build` name). Under a cursor.com login (Cursor-managed inference) Grok's reported name is the requested name echoed back (`model_evidence: matches-request`): it shows that grok accepted the name and recorded no other model, but cannot show which model or effort variant Cursor served, nor detect a substitution behind it (methodology § Grok CLI → Actual-model extraction). Codex's check is configuration-level: the helper reads the model Codex was configured to use for the turn from its session log (`turn_context`), so it cannot see a server-side substitution (methodology § Codex CLI → Actual-model extraction). agy often does not, and then the helper relies on a separate self-report call compared by base name. A review served by another model, or at a lower `(High)`/`(Low)` tier, can therefore pass undetected (methodology § agy CLI → Actual-model extraction). (The smoke test is also affected by account quota, which surfaces as Class B halt — distinct from a low-count finding.)
+If the iterating reviewer returns fewer than 4 findings or returns `approve`, that's a soft signal something is off — investigate. Likely causes: a too-low `thinking_level` causing the model to skim (Codex and Grok only — Gemini and agy record their native thinking as `unsupported` and use the CLI default, so `thinking_level` changes nothing there), a prior smoke-test run having pre-fixed parts of the artifact (re-copy from the starter pack to reset), or an unusually-cached prompt. A low count alone neither proves nor rules out silent model fallback. A **detected** model mismatch always halts as Class E (recorded in `tmp/cross-ai-review/<RUN_ID>/halt-classification.md`), never as a quiet finding-count drop. Detection depends on the provider: Gemini reports the serving model in the response itself, and so does Grok under an xAI login (`model_evidence: server-reported`, the `-build` name). Under a cursor.com login (Cursor-managed inference) Grok's reported name is the requested name echoed back (`model_evidence: matches-request`): it shows that grok accepted the name and recorded no other model, but cannot show which model or effort variant Cursor served, nor detect a substitution behind it (methodology § Grok CLI → Actual-model extraction). Codex's check is configuration-level: the helper reads the model Codex was configured to use for the turn from its session log (`turn_context`), so it cannot see a server-side substitution (methodology § Codex CLI → Actual-model extraction). agy's envelope has no model field, so the helper normally reads the serving model, with its tier, from agy's own record of the conversation (`model_source: transcript`). Like Codex's session log, that record cannot see a substitution made behind agy. Only when neither the envelope nor the record yields a model id (the record is missing, as when a later agy moves it, or has no model steps) does the helper fall back to a separate self-report call compared by base name, and then a review served by another model, or at a lower `(High)`/`(Low)` tier, can pass undetected (methodology § agy CLI → Actual-model extraction). (The smoke test is also affected by account quota, which surfaces as Class B halt — distinct from a low-count finding.)
 
 If you see this: **install confirmed working**. The cycle may continue past N=1 — that's fine; the smoke test only needs the first iteration to validate.
 
 If the first iterating-reviewer call fails:
 - Classify the error per the halt-signal taxonomy in `cross-ai-review-methodology.md`
 - Class A (auth) → fix the auth/install issue and retry
-- Helper exit 8 (argument failure, treated as Class A) → a host invocation bug, not an install issue: inspect the per-call `.md` and report it (see Troubleshooting) rather than retrying
+- Helper exit 8 (the helper refused to start, treated as Class A) → read the error message first; three causes are install or environment problems, not bugs:
+  - "classification rules not found" / "classification rules invalid": `classify-rules.json` is missing from `~/.claude/cross-ai-review-helpers/` or does not match the helpers. Re-run Step 7b, which copies it together with the helpers.
+  - `grok-call.sh` cannot set up grok's empty home (`HOME`/`GROK_HOME` unset, or `TMPDIR` not writable): fix the environment Claude Code starts from.
+  - `openrouter-call.sh` reports a missing `OPENROUTER_API_KEY` or an estimated cost over `--max-cost`: set the key, or choose a cheaper model.
+  
+  Any other exit 8 (bad or missing arguments) is a host invocation bug: inspect the per-call `.md` and report it (see Troubleshooting) rather than retrying.
 - Class D (model not on account) → the slash command first tries the next model in that provider's `models` list; on `D-chain-exhausted`, update `providers.<name>.models` to slugs the account can use
 - Class B (account quota or prepaid credits exhausted) → `/cross-ai-review` first moves the role to the next eligible provider in `role_preference` (a `[fallback]` line), so the smoke test can still succeed on the replacement. Act only if it halts: on `B-providers-exhausted`, wait for the quota window to reset or top up credits for at least one provider. On `aggregate-cap-exhausted`, raise or clear `layer_aggregate_cap` (the smoke test does not need one).
 - Class C (server-side capacity) → the slash command first tries the next model in that provider's chain; if it halts as `C-chain-exhausted`, wait 10-30 min and retry once
@@ -675,7 +689,10 @@ If the user has questions about specific cases (sustained Class C, project exten
 
 **Codex first call halts with HTTP 400 `invalid_json_schema` / `invalid_request_error`**: the installed schema at `~/.claude/cross-ai-review-schema.json` is from a pre-v1 install (where `primitive` and `source` were declared optional under `additionalProperties: false` — a shape OpenAI's Structured Outputs API rejects). Re-run Step 5 above to overwrite with the v1 schema (`primitive` and `source` are now required-but-nullable). Backup of the prior schema is in `~/.claude/cross-ai-review-schema.json.backup-<TS>` from Step 2.
 
-**Codex first call halts as Class A from helper despite no schema/auth issue**: Class A also covers helper-arg validation failures (helper exit 8) where the host invoked the helper with missing or malformed arguments. This is a slash-command-implementation bug, not a user issue. Inspect the per-call `.md` for the failed call's `## Halt event` block — it will say `Class: A (helper-arg validation failure; helper exit=8)` to disambiguate from API-side Class A. Report the bug rather than working around it.
+**A first call halts as Class A with helper exit 8 despite no schema/auth issue**: Class A also covers a helper that refused to start (exit 8). Inspect the per-call `.md` for the failed call's `## Halt event` block; it names the cause:
+- `Class: A (helper install: classify-rules.json missing | invalid; helper exit=8)` — an **install issue**: the helpers folder lacks `classify-rules.json`, or holds a copy that does not match the helpers (for example, after upgrading the helpers without it). Re-run Step 7b, which copies the rules file and the helpers together.
+- `Class: A (grok environment: …)` or `Class: A (openrouter pre-call refusal: …)` — an environment or configuration problem; the message names the fix (Step 9c above).
+- `Class: A (helper-arg validation failure; helper exit=8)` — the host invoked the helper with missing or malformed arguments. This is a slash-command-implementation bug, not a user issue. Report the bug rather than working around it.
 
 **Config validation fails**: re-run Step 6; check that the heredoc closed properly and that `role_preference` is a JSON array of strings matching keys in `providers`.
 

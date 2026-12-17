@@ -1,6 +1,6 @@
 # Cross-AI review — methodology
 
-**Version**: v1.0 (draft)
+**Version**: methodology v1, as shipped in pack release v1.2.1 (see `CHANGELOG.md` in the pack repository). "v1" elsewhere in this file means this methodology version.
 
 This is the canonical methodology for the cross-AI review cycle. It is loaded by the `/cross-ai-review` slash command as Step 0 of every invocation, NOT auto-loaded into every Claude session — the always-loaded stub at `~/.claude/CLAUDE.md` (the user's global config; see `cross-ai-review-claude-section.md` for the stub content) points here. Keep CLAUDE.md lean by leaving the bulk in this file.
 

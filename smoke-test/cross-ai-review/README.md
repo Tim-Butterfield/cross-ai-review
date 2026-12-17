@@ -28,7 +28,7 @@ After completing the install (per the parent directory's `INSTALL.md`):
    - The iterating reviewer producing 3-5+ findings (visible in the markdown file's `## Findings` section).
    - A verdict of `request_changes` or `block` (not `approve`).
 
-5. **Cost expectation**: a full smoke-test run uses real reviewer-CLI credits. With both Codex and Gemini installed, expect 6-12 reviewer calls in the worst case (4 inner iterations + 1 cross-check + 1 verify, possibly more if outer cycle 2 triggers). Each call uses ~50-100k input tokens for this small artifact. Total: a few cents to a quarter on each provider, depending on your account tier and the chosen `thinking_level`. Set `thinking_level: fast` in `~/.claude/cross-ai-review-config.json` for a cheaper trial.
+5. **Cost expectation**: a full smoke-test run uses real reviewer-CLI credits. With two reviewers configured, one outer cycle makes up to 6 reviewer calls (4 inner iterations + 1 cross-check + 1 verify), and the cycle can run up to 3 outer cycles, so the worst case is **18 calls** (methodology § Per-primitive caps; recovery retries and Class B fallbacks can add more). Token use and cost depend on the provider, model, account and `thinking_level`, and change over time, so no figure is given here; check each provider's usage page after a trial run. Install verification (INSTALL.md Step 9c) needs only the first iterating call. Set `thinking_level: fast` in `~/.claude/cross-ai-review-config.json` for a cheaper trial.
 
 ## Alternative invocations to exercise more of v1
 

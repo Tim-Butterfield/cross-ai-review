@@ -1,8 +1,10 @@
 # cross-ai-review
 
-A self-contained starter pack for **two complementary Claude Code slash commands**:
+A self-contained starter pack for **two complementary Claude Code slash commands**.
 
-- **`/cross-ai-review`** — the main workflow. An autonomous review cycle where two CLI-based AI reviewers (by default OpenAI's Codex and Google's Gemini, with xAI's Grok also supported, and OpenRouter's API as an optional paid fallback) evaluate a settled artifact against its declared upstream authority, and Claude Code (the agent reading this) judges each finding's validity and applies the valid ones (apply mode) or records them (report mode).
+**Why it exists.** One model reviewing its own work, or another model's, misses things that a model from a different vendor catches. This pack has Claude Code send an artifact to reviewers from other vendors, keeps those reviewers read-only, has Claude judge every finding before anything changes, and writes an audit trail of every call and decision.
+
+- **`/cross-ai-review`** — the main workflow. An autonomous review cycle where two CLI-based AI reviewers (any two of OpenAI's Codex, xAI's Grok, and Google's models through the Gemini CLI, which stops working in January 2027, or its successor agy once agy's read-only gate passes; OpenRouter's API is an optional paid fallback) evaluate a settled artifact against its declared upstream authority, and Claude Code (the agent reading this) judges each finding's validity and applies the valid ones (apply mode) or records them (report mode).
 - **`/clarify`** — the companion. Surfaces ambiguities, missing decisions, hidden assumptions, and unresolved tradeoffs in an artifact BEFORE it is settled — output is a decision packet for the user, not edits. Claude is the host (always orchestrates and applies decisions). The **analyst** — the entity that surfaces ambiguities — defaults to Claude, with `--analyst <provider>` (any configured provider with an installed helper — e.g. `codex`, `gemini`, `grok`) available as alternative single-analyst-per-run substitutions for a fresh perspective.
 
 The two commands share the same provider config and reviewer helpers but serve **different stages of artifact maturity**:
@@ -13,20 +15,26 @@ The two commands share the same provider config and reviewer helpers but serve *
 
 Together they harden artifacts at both ends: `/clarify` makes the intent deliberate before work begins; `/cross-ai-review` verifies the work matches the intent before declaring done.
 
+A single artifact needs no separate authority document: `/cross-ai-review` then checks it for internal consistency. For a set of documents, it checks each against the documents it derives from (see "Multi-artifact reviews" below).
+
 ## What this pack contains
 
 | File | Purpose |
 |---|---|
 | `README.md` | This file — user orientation |
 | `INSTALL.md` | **Claude-readable install instructions** — open Claude Code, point it at this file |
-| `cross-ai-review-claude-section.md` | **CLAUDE.md stub** (~2.9k chars) — installed/merged into `~/.claude/CLAUDE.md`. Always-loaded. Contains the when-to-offer trigger, a one-paragraph read-only + output-modes summary, and a pointer to the methodology file. |
-| `cross-ai-review-methodology.md` | **Methodology authority** (~145k chars, v1) — installed to `~/.claude/cross-ai-review-methodology.md`. Loaded on demand by the slash command's Step 0, NOT auto-loaded into every Claude session. Defines the cycle's rules, formats, halt taxonomy, validity rubric, severity baseline, layered review pattern, six review primitives (P1-P6), pipeline structure (mechanical-pre → semantic → mechanical-post), output modes (apply / report), thinking levels, audit artifact formats, and per-CLI recipes. |
+| `CHANGELOG.md` | Release history and upgrade notes |
+| `cross-ai-review-claude-section.md` | **CLAUDE.md stub** (~4k chars) — installed/merged into `~/.claude/CLAUDE.md`. Always-loaded. Contains the when-to-offer trigger, a one-paragraph read-only + output-modes summary, and a pointer to the methodology file. |
+| `cross-ai-review-methodology.md` | **Methodology authority** (~233k chars, methodology v1) — installed to `~/.claude/cross-ai-review-methodology.md`. Loaded on demand by the slash command's Step 0, NOT auto-loaded into every Claude session. Defines the cycle's rules, formats, halt taxonomy, validity rubric, severity baseline, layered review pattern, six review primitives (P1-P6), pipeline structure (mechanical-pre → semantic → mechanical-post), output modes (apply / report), thinking levels, audit artifact formats, and per-CLI recipes. |
 | `cross-ai-review.md` | **Execution authority for `/cross-ai-review`** — the slash command (installed to `~/.claude/commands/`). Orchestrates the cycle following the methodology, which it loads as Step 0 of every invocation. |
 | `clarify.md` | **Execution authority for `/clarify`** — the companion slash command (installed to `~/.claude/commands/`). Self-contained: hard rules + workflow + decision-packet format are inline in this file. Reuses `~/.claude/cross-ai-review-config.json` and the helper scripts when the analyst is a non-claude provider (per `--analyst` flag). |
 | `cross-ai-review-config.example.json` | Example provider/model/role config (installed to `~/.claude/cross-ai-review-config.json`). Shared by both `/cross-ai-review` and `/clarify`. |
 | `project-extension-template.md` | Optional per-project rigor extension template for `/cross-ai-review` (project-specific severity rules, evaluation criteria, layered DAG / peer-mode scope declaration, P3-P6 primitive declarations, etc.). Not used by `/clarify`. |
-| `helpers/` | Wrapper scripts for reviewer CLIs — `.sh` (bash) and `.ps1` (PowerShell 7+ / `pwsh` — not Windows PowerShell 5.1) versions of `codex-call`, `gemini-call` and the gated `agy-call`, plus `grok-call.sh` and the OpenRouter API helper `openrouter-call.sh` (both bash only for now). INSTALL.md detects platform and copies the matching set to `~/.claude/cross-ai-review-helpers/`. Reduces per-call permission-prompt friction. Used by `/cross-ai-review` (always; for the iterating + cross-check + verify reviewers) and by `/clarify` (when the analyst is a non-claude provider). |
+| `helpers/` | Wrapper scripts for reviewer CLIs — `.sh` (bash) and `.ps1` (PowerShell 7+ / `pwsh` — not Windows PowerShell 5.1) versions of `codex-call`, `gemini-call` and the gated `agy-call`, plus `grok-call.sh` and the OpenRouter API helper `openrouter-call.sh` (both bash only for now). INSTALL.md detects platform and copies the matching set to `~/.claude/cross-ai-review-helpers/`. Reduces per-call permission-prompt friction. Used by `/cross-ai-review` (always; for the iterating + cross-check + verify reviewers) and by `/clarify` (when the analyst is a non-claude provider). `helpers/README.md` documents the helper interface, exit codes and per-provider behaviour. |
+| `helpers/classify-rules.json` | The halt-classification rules (which error text or HTTP status means which halt class, per provider), read by every helper in both shells. **Required**: install it next to the helpers (INSTALL.md Step 7b); a helper without it, or with an invalid copy, refuses to run (exit 8). |
 | `smoke-test/` | Install-verification fixtures, with parallel subfolders per command. `smoke-test/cross-ai-review/sample-artifact.md` is the deliberately-flawed spec for `/cross-ai-review`; `smoke-test/clarify/sample-mobile-app-requirements.md` is the deliberately-under-specified mobile-app spec for `/clarify`. Each subfolder has its own `README.md` with run instructions and pass/warn/fail thresholds. The top-level `smoke-test/README.md` is an index. |
+| `smoke-test/agy-readonly-gate/` | The read-only gate for the optional agy reviewer: `run.sh` (bash) and `run.ps1` (PowerShell 7.2+). It must print `GATE: PASS` on a machine before agy is added to the config there (INSTALL.md Step 7d). |
+| `examples/` | A case study of one real `/cross-ai-review` run, with private details removed |
 | `LICENSE` | MIT |
 
 ## Prerequisites
@@ -38,10 +46,10 @@ You need:
    - **Codex CLI** (OpenAI) — https://github.com/openai/codex. Verify with `codex --version` and `codex login status`.
    - **Gemini CLI** (Google) — https://github.com/google-gemini/gemini-cli. Verify with `gemini --version`. Deprecated by Google; it stops working in January 2027. New installs should use agy (below) for Google models.
    - **Grok CLI** (xAI) — the `grok` command (tested with v1.0.96 and Grok Build 2.0.13). Authenticate with `grok login`; verify with `grok models` (prints "You are logged in" and the available models). Bash platforms only for now (no PowerShell helper yet).
-   - _Optional:_ **Antigravity CLI** (`agy` ≥ 1.5.20; macOS, Linux and Windows). Google's successor to the Gemini CLI, which Google has deprecated and which stops working in January 2027; prefer agy for Google models. Its helper enforces read-only per call via agy's session-only `--settings` (your global agy settings are not touched). Run `smoke-test/agy-readonly-gate/run.sh` (or `run.ps1` on Windows PowerShell) once and get `GATE: PASS` before adding agy to your config. agy also runs hooks from the reviewed repository's `.agents/hooks.json`, which the deny-list and gate do not cover, so check for that file before reviewing a repository with agy.
+   - _Optional:_ **Antigravity CLI** (`agy` ≥ 1.5.20; macOS, Linux and Windows). Google's successor to the Gemini CLI, which Google has deprecated and which stops working in January 2027; prefer agy for Google models. Its helper enforces read-only per call via agy's session-only `--settings` (your global agy settings are not touched). Run `smoke-test/agy-readonly-gate/run.sh` (or `run.ps1` on native Windows, which needs PowerShell 7.2 or later, not the built-in Windows PowerShell 5.1) once and get `GATE: PASS` before adding agy to your config. agy also runs hooks from the reviewed repository's `.agents/hooks.json`, which the deny-list and gate do not cover, so check for that file before reviewing a repository with agy.
 
    > **Read-only covers the reviewer model, not hooks.** For every reviewer CLI, the helpers stop the model from writing or running commands, but hooks and MCP servers configured for that CLI itself (and, for agy, in the reviewed repository) still load during a review. Keep them free of anything that writes. See methodology § Read-only is non-negotiable → Known residual risk.
-   - _Optional:_ **OpenRouter API** (bash platforms; needs `curl`, `jq` and `OPENROUTER_API_KEY` in the environment). Not a CLI: the helper sends the prompt with no tools, so the model only answers, and every call spends prepaid credit. The example config lists it **last** in `role_preference`, as a fallback for when a CLI reviewer is unavailable or out of quota, but it is never used on its own: when a run would turn to it, Claude stops, shows the current balance, and asks you whether to use it for that run and with what budget. Your answer covers that run only. Two safety stops sit under the approval: a per-call `--max-cost` guard (default 1.00 USD) and a balance floor (`min_balance_usd`, default 5.00) below which no call is made.
+   - _Optional:_ **OpenRouter API** (bash platforms; needs `curl`, `jq` and `OPENROUTER_API_KEY` in the environment). Not a CLI: the helper sends the prompt with no tools, so the model only answers, and every call spends prepaid credit. The example config lists it **last** in `role_preference`, as a fallback for when a CLI reviewer is unavailable or out of quota, but it is never used on its own: when a run would turn to it, Claude stops, shows the current balance, and asks you whether to use it for that run and with what budget. Your answer covers that run only. Two safety stops sit under the approval: a per-call `--max-cost` guard (default 1.00 USD), which refuses a call whose *estimated* worst-case cost is higher (an estimate, not a hard cap: reasoning tokens can push the billed cost above it), and a balance floor (`min_balance_usd`, default 5.00) below which no call is made.
 
 Using at least two providers is recommended (true cross-AI review needs two reviewers); one works in single-reviewer mode (degraded but still useful — see methodology § Configuration → Single-reviewer mode degradation for what's preserved and what's skipped). A fallback exists only when a provider besides the two role holders resolved available at startup. If an earlier `role_preference` entry is unavailable, a later entry fills its role and is not a spare. If no other eligible provider remains, a Class B halt then stops the run as `B-providers-exhausted` (see below).
 
@@ -62,6 +70,13 @@ Open Claude Code in this directory (or any directory) and tell it:
 > Read INSTALL.md from this starter pack and execute the install steps. Adapt commands to my platform.
 
 Claude will verify prerequisites, back up existing config, install both slash commands (`/cross-ai-review` and `/clarify`), the CLAUDE.md stub, and the methodology file, write a config file based on what you have installed and your role preference, optionally walk you through the project extension, and run a smoke test.
+
+### Upgrading
+
+Upgrading re-copies files into `~/.claude`; your config file (`~/.claude/cross-ai-review-config.json`) is kept. Per-release details are in [`CHANGELOG.md`](CHANGELOG.md).
+
+- **From v1.1.0 to v1.2.x**: re-run INSTALL.md Step 7b, which now copies `helpers/classify-rules.json` next to the helpers (always copy the two together; a helper without the rules file refuses to run with exit 8). Re-install the two slash commands and the methodology (Steps 3 and 4b), and update the cross-AI section of `~/.claude/CLAUDE.md` with the current stub (Step 4a, which keeps your own customizations); the v1.1.0 stub still says the cycle halts on quota errors, without the provider fallback. Existing configs keep working; to use a new provider (Grok, agy, OpenRouter), add its block and list it in `role_preference` (see `cross-ai-review-config.example.json`; agy only after its gate passes).
+- **From v1.2.0 to v1.2.1**: documentation only. No helper, rules file or slash command changed. Re-copying the methodology (Step 4b) updates only its version line; nothing else needs re-installing.
 
 ## How to invoke
 
@@ -149,7 +164,7 @@ The cycle runs in one of two modes per invocation:
 
 Apply is the default for "make my artifact better." Report is for "tell me what's wrong; I'll decide what to fix" — useful when you want a second opinion without authorizing autonomous edits, or when the artifact lives in a system you don't want Claude editing through this cycle (e.g., shared docs, frozen branches).
 
-Both modes use the same reviewer infrastructure, the same halt taxonomy (silent model fallback always halts; quota errors switch the role to the next `role_preference` provider, or halt if none remains; etc.), and the same per-call audit format. Differences are documented in methodology § Output modes.
+Both modes use the same reviewer infrastructure, the same halt taxonomy (a detected silent model fallback always halts — what each provider can detect is under "Limitations" below; quota errors switch the role to the next `role_preference` provider, or halt if none remains; etc.), and the same per-call audit format. Differences are documented in methodology § Output modes.
 
 ## Reading the audit trail
 
@@ -264,7 +279,9 @@ The canonical spec for these formats — including the re-parsing rules Claude u
 
 ## Example runs
 
-Two abbreviated runs to set expectations for what you see when you invoke the cycle. Both come from real validation traces; only formatting and length are tightened for the README.
+Two abbreviated runs to set expectations for what you see when you invoke the cycle. Both come from real validation traces of 2026-04-30; only formatting and length are tightened for the README. The model names (`gpt-5.5`, `gemini-3.1-pro-preview`) are the ones used then. Your config line shows the models your own config and accounts use; Gemini CLI stops working in January 2027, so a new install would normally show Grok or agy as the cross-check reviewer.
+
+For a complete record of a real run (every call, finding and decision), see the case study [`examples/case-study-grok-cursor-schema.md`](examples/case-study-grok-cursor-schema.md).
 
 ### Example A — apply mode (default)
 
@@ -396,6 +413,29 @@ Three ways the cycle resolves the scope (in precedence order):
 **Peer mode** runs P1 as **per-artifact internal consistency** for each peer (no cross-peer P1 comparison). Peer-to-peer compatibility is handled by **P4 with peer-compatibility rules** when the project declares them — keeping the convergence cost localized. (P1 in peer mode is per-artifact, not N-1 dimensional; only P4 peer-compatibility checks are N-1 dimensional, and only when explicit constraints are declared.)
 
 See `cross-ai-review-methodology.md` § Layered review pattern (including § DAG identification → Peer mode and § P1 → No-upstream case) for the full methodology, including the propagation step contract and per-layer iteration sequencing.
+
+## Limitations
+
+Know these before relying on a review:
+
+- **Claude following the methodology is part of correctness.** The cycle is written as instructions, not code. Set-stability detection, deduplication, the call counters, phase order and the validity judgment are things Claude does by following `cross-ai-review.md` and a ~233k-character methodology. Only the helpers (read-only flags, halt classification, the model check) are code. A host that skips or misreads a step produces a weaker review, and the audit trail is where to check.
+- **Caps bound the work, not the result.** Set-stability and the iteration caps (3 outer × 4 inner per primitive) decide when the cycle stops. Stopping with no open findings means the reviewers found nothing more, not that the artifact is correct.
+- **Silent model fallback is caught only where it can be seen.** Every helper compares the model it can identify with the one requested and halts on a mismatch (Class E), but the evidence differs: Gemini, Grok under an xAI sign-in, and OpenRouter report the serving model; Codex, and Grok under a cursor.com sign-in, only show the requested or configured model; agy's own conversation record names the model and tier, with a weaker self-report call when that record is missing or names no model. A substitution made behind the CLI cannot be detected (methodology § Halt-signal taxonomy and the per-CLI "Actual-model extraction" sections).
+- **Read-only covers the reviewer model, not hooks or MCP servers.** Hooks and MCP servers configured for a reviewer CLI itself (and, for agy, a `.agents/hooks.json` in the reviewed repository) still load during a review (see Prerequisites; methodology § Read-only is non-negotiable → Known residual risk). The agy gate tests file writes and shell commands, not MCP, and it tests one agy version on one machine: re-run it after every agy update.
+- **Cost and quota are per provider.** Each review spends the quota or credit of the reviewer accounts, and the worst case grows with the number of primitives and layers (with two reviewers, up to 18 reviewer calls per primitive per layer, before recovery retries). Only OpenRouter calls are priced by the pack, and those need approval per run.
+- **Different providers are not always different vendors.** The value of a cross-check comes from a reviewer that thinks differently. agy can serve Claude models, and OpenRouter can serve any vendor's, so check that the cross-check reviewer's model is not from the same vendor as the iterating reviewer's, or from Anthropic, the host.
+- **The Gemini CLI receives its prompt on the command line**, so a very large prompt can hit argument-length limits (the artifact itself goes on stdin). This will not be fixed, since the Gemini CLI stops working in January 2027; use agy, which takes everything on stdin.
+- **Reviewers see what you send.** Artifacts and prompts go to each configured provider under that provider's terms. Do not review content you are not allowed to share with them.
+- **No automated test suite ships with the pack.** The helpers were tested with local stub and fault-injection suites and live calls during development (recorded in the methodology and `helpers/README.md`), but those suites depend on the development machine and are not in this repository. The smoke tests in `smoke-test/` check an install, not every code path.
+
+## Related projects
+
+These are separate repositories by the same author:
+
+- **[aimesh](https://github.com/Tim-Butterfield/aimesh)** (Go). Governed, provider-diverse orchestration for multiple AI models: a reusable library and two applications (review, explore) behind one binary.
+  aimesh grew out of this command. I wanted review rules that didn't depend on which model ran them, which became ReviewMesh, and once exploration use cases showed the design was broader than review, it became aimesh. The full story is in [I Started as the Orchestration Layer](https://timbutterfield.com/post/how-my-cross-ai-workflow-became-aimesh/).
+- **[modelcall](https://github.com/Tim-Butterfield/modelcall)** (Go). Runs one model call through a provider CLI, HTTP API or ACP agent and records which model the executor reports served it. It is the source of the shared Grok and OpenRouter rules this pack follows (model-name handling, evidence strength, timeouts, error wording); the Grok helper is tested against its recorded replies (methodology § Grok CLI → Shared Grok rules).
+- **[aikit](https://github.com/Tim-Butterfield/aikit)** (Rust). A local CLI for deterministic AI-assisted repository workflows; its README lists this pack among related projects.
 
 ## Where to learn more
 
